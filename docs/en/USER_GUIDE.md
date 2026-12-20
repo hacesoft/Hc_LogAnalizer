@@ -1,0 +1,55 @@
+[Česky](../cz/UZIVATELSKA_PRIRUCKA.md) · [Project home](../../README.md)
+
+# Administrator user guide
+
+## 1. Find a record
+
+Open Hc LogManager from the Nextcloud administrator navigation. The list shows newest records first. Open the retractable left drawer using its blue side handle.
+
+- Filter by severity, application ID, search text, HaCeSOFT apps and time.
+- Quick time options include today, yesterday, the last hour, 2 hours, 24 hours, 7 days, 30 days and all time. Today/yesterday follow the browser's local day; manual dates use UTC. Pagination and export retain the applied timestamp interval until an explicit refresh.
+- The colored severity buttons show counts in the applied range with the other filters respected. Select a severity to apply it or Total for all enabled levels.
+- The information line reports the current page size, log size, skipped incomplete/unreadable records and selected counts for the page and filtered set. Filtered totals may be unavailable until scanning finishes.
+- Click **Open** on an entry to inspect its complete JSON, including exceptions and stack traces. Continue via **Older records**; sparse filters may require further bounded scans.
+
+| Log level | Meaning |
+|---|---|
+| 0 – Debug | Detailed diagnostic activity |
+| 1 – Info | Informational events |
+| 2 – Warning | Potential problems |
+| 3 – Error | Errors |
+| 4 – Fatal | Critical failures |
+
+## 2. Select and export
+
+Mark checkboxes next to the required records. The header checkbox selects the current page, not every record matching a filter. The context buttons appear beside the severity filters when items are marked: **Delete** opens the preselected cleanup dialog, **Export** downloads marked entries, and **Invert selection** reverses the selection on the current page. Selection resets on page changes or refresh.
+
+In **Settings → Backup and export**, choose JSON, TXT or CSV and export the marked rows or the full applied filter. For an individual backup select one record and export it. JSON preserves full diagnostic structure; CSV neutralizes spreadsheet formulas and includes complete records. The download stays on the administrator's computer. Filtered export is bounded to 16 MiB compact records, 10,000 entries and 250 pages; narrow the filter if necessary. Always inspect the content before sharing it.
+
+## 3. Display and dashboard
+
+In **Settings → Display**, enable/disable levels for the personal viewer and exports, set custom colors via picker or HEX, decide between colored rows and indicators, and toggle severity counts. These settings are personal, not server logging configuration. The last tab is **About**.
+
+For the compact Dashboard widget, use the Nextcloud Dashboard customization menu and add **Hc LogManager** as administrator. It displays the configured path, file size, counts and skipped records, with Refresh and Open log buttons. It performs a bounded read-only count when opened/refreshed, not ongoing periodic scans or deletion. The widget shows current log contents; [historical statistics](STATISTICS.md) are a separate database-backed view.
+
+## 4. Statistics and notes
+
+Open the left drawer → **Statistics**. Consult the [statistics guide](STATISTICS.md) for historical counts, actual logged events versus observed version changes and missing data.
+
+## 5. Confirmed cleanup
+
+Use **Settings → Delete log** or the Delete contextual action. Choose one scope: selected levels across the active log, marked entries on the current page, all entries matching the applied filters, or entire log including unreadable records. Check the estimated scope and global backup policy. Select whether this specific operation creates a separate backup, review all three confirmations and submit only when certain.
+
+Cleaning is experimental and can race external writers. An original recovery file is retained even without the optional removed-entry backup; check the result and recovery path. Do not retry blindly after an interrupted operation. For details of backup retention, limits and recovery read [data and backups](03_DATA.md) and [cleanup and recovery](../CLEANUP.md). The offline workflow requires all writers to be stopped.
+
+## 6. Troubleshooting
+
+- Missing navigation/widget: sign in as an actual Nextcloud administrator; check that app and Core are enabled and compatible.
+- File not available: verify the configured path, logging type and file permissions on the server. Do not expose the directory over HTTP.
+- Empty or incomplete results: reset filters, check permitted levels, review skipped/partial scan messages and continue to older entries.
+- Statistics delayed: check Cron, use **Collect log now** and review the collection or gap status.
+- Cleanup conflict: preserve the recovery files; verify that no writer replaced the path. Review the [recovery procedure](../CLEANUP.md).
+
+[Installation](01_INSTALLATION.md) · [Data and backups](03_DATA.md)
+
+On desktop, the Delete log tab groups the scope and backup settings side by side, with the three required confirmations and Delete button below. Level checkboxes appear only when that scope is selected; on narrow displays the groups stack vertically.

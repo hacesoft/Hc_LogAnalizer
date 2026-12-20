@@ -1,0 +1,55 @@
+[English](../en/USER_GUIDE.md) · [Úvod projektu](../../README_CZ.md)
+
+# Uživatelská příručka správce
+
+## 1. Vyhledání záznamu
+
+Otevřete Hc LogManager z navigace správce. Seznam je seřazený od nejnovějších záznamů. Modrým bočním ouškem otevřete levé výsuvné menu.
+
+- Filtrujte podle závažnosti, ID aplikace, hledaného textu, aplikací HaCeSOFT a času.
+- Rychlé volby: dnes, včera, poslední hodina, 2 hodiny, 24 hodin, 7 dní, 30 dní a vše. Dnes/včera používá místní den prohlížeče; ruční data jsou UTC. Stránkování a export zachovávají aplikovaný časový interval až do dalšího obnovení.
+- Barevná počítadla úrovní zobrazují počty v aplikovaném rozsahu při respektování ostatních filtrů. Klikněte na úroveň, nebo na Celkem pro všechny povolené úrovně.
+- Informační řádek uvádí počet záznamů na stránce, velikost logu, přeskočené neúplné/nečitelné záznamy a bilanci výběru na stránce a z filtrovaných. Filtrované součty nemusejí být dostupné do dokončení čtení.
+- Tlačítkem **Otevřít** u řádku prohlédnete úplný JSON včetně výjimek a trasování. Pokračujte tlačítkem **Starší záznamy**; řídký filtr může vyžadovat další omezené dávky.
+
+| Úroveň | Význam |
+|---|---|
+| 0 – Ladění | Podrobná diagnostická aktivita |
+| 1 – Informace | Informační zprávy |
+| 2 – Varování | Možné problémy |
+| 3 – Chyba | Chyby |
+| 4 – Kritická | Kritická selhání |
+
+## 2. Výběr a export
+
+Zaškrtněte požadované řádky. Zaškrtávátko v záhlaví vybere aktuální stránku, nikoli celý filtrovaný log. Po označení se vedle počítadel zobrazí kontextové akce: **Smazat** otevře předvolený potvrzovací formulář, **Export** stáhne označené záznamy a **Invertovat výběr** obrátí zaškrtnutí na aktuální stránce. Při změně stránky nebo obnovení se výběr zruší.
+
+V **Nastavení → Zálohování a export** zvolte JSON, TXT nebo CSV a exportujte označené nebo všechny odpovídající aplikovanému filtru. Pro individuální zálohu označte jeden řádek a exportujte jej. JSON zachovává plnou diagnostickou strukturu; CSV chrání proti tabulkovým vzorcům a obsahuje úplné záznamy. Stažený soubor je v počítači správce. Filtrovaný export je omezen 16 MiB kompaktních záznamů, 10 000 položkami a 250 stránkami; při dosažení limitu zúžte filtr. Před sdílením vždy prohlédněte obsah.
+
+## 3. Zobrazení a widget
+
+V **Nastavení → Zobrazení** nastavte viditelnost úrovní pro osobní prohlížeč a export, barvy voličem či HEX, barvení celých řádků nebo indikátorů a zobrazení počítadel. Jde o osobní předvolby, nikoli konfiguraci protokolování serveru. Poslední záložkou je **O aplikaci**.
+
+Kompaktní widget přidáte jako správce v přizpůsobení Přehledu Nextcloudu výběrem **Hc LogManager**. Zobrazuje cestu k logu, velikost, počty a přeskočené záznamy, tlačítka Obnovit a Otevřít log. Po otevření/obnovení spustí omezené čtecí počítání, nikoli trvalé periodické čtení či mazání. Widget ukazuje současný obsah logu; [historické statistiky](STATISTIKY.md) jsou samostatný databázový přehled.
+
+## 4. Statistiky a poznámky
+
+V levém menu otevřete **Statistiky**. [Návod ke statistikám](STATISTIKY.md) popisuje denní historii, rozdíl mezi událostí z logu a pozorovanou změnou verze i chybějící údaje.
+
+## 5. Potvrzované čištění
+
+Použijte **Nastavení → Mazání logu** nebo rychlé Smazat. Vyberte jeden rozsah: zvolené úrovně z celého aktivního logu, označené řádky aktuální stránky, všechny záznamy odpovídající aplikovaným filtrům nebo celý log včetně nečitelných záznamů. Zkontrolujte odhad rozsahu a globální politiku záloh. Zvolte samostatnou zálohu pro tuto operaci, projděte všechna tři potvrzení a odešlete až po ověření.
+
+Živé čištění je experimentální a může se střetnout s externím zapisovačem. I bez volitelné zálohy smazaných řádků se ponechá původní obnovovací soubor; zkontrolujte výsledek a cestu obnovy. Po přerušené operaci neopakujte požadavek bez rozmyslu. Podrobnosti o retenci, limitech a obnově jsou v [datech a zálohách](03_DATA.md) a [čištění a obnově](../CLEANUP.md). Offline postup vyžaduje zastavení všech zapisovačů.
+
+## 6. Řešení problémů
+
+- Chybí navigace/widget: přihlaste se jako skutečný správce Nextcloudu; ověřte aktivaci a kompatibilitu aplikace a Core.
+- Log není dostupný: na serveru zkontrolujte nakonfigurovanou cestu, typ protokolování a oprávnění. Adresář nesmí být veřejný.
+- Prázdné nebo neúplné výsledky: resetujte filtry, zkontrolujte povolené úrovně a hlášení o přeskočených/částečně prohledaných záznamech, pokračujte na starší položky.
+- Statistiky mají zpoždění: ověřte cron, použijte **Zpracovat log nyní** a zkontrolujte stav sběru nebo upozornění na mezeru.
+- Konflikt při čištění: zachovejte obnovovací soubory a ověřte, zda zapisovač nevytvořil jiný aktivní log. Prostudujte [postup obnovy](../CLEANUP.md).
+
+[Instalace](01_INSTALACE.md) · [Data a zálohy](03_DATA.md)
+
+Na desktopu karta Mazání logu seskupuje rozsah a zálohu vedle sebe; všechna tři povinná potvrzení a tlačítko mazání jsou pod nimi. Volby úrovní se zobrazí jen pro příslušný rozsah, na úzkých displejích jsou skupiny pod sebou.

@@ -1,0 +1,71 @@
+# Historie změn
+
+## 1.0.17 — 20. 12. 2026
+- Karta Mazání logu je na desktopu dvousloupcová: vlevo rozsah mazání, vpravo záloha pro operaci a globální politika, dole všechna tři bezpečnostní potvrzení s tlačítkem mazání. Volby úrovní viditelné pouze při příslušném rozsahu. Na úzké obrazovce zůstávají ovládací prvky dostupné v jednom sloupci. Bez změny API mazání a politiky záloh.
+- Externí prezentační obrázek upraven do jednotného stylu tří za sebou řazených karet se stejnými fiktivními součty. Externí URL zůstala stejná.
+
+## 1.0.16 — 20. 12. 2026
+- Doplněna jednotná prezentační ukázka prohlížeče logu, historie a widgetu se společnými fiktivními daty. README CZ/EN i metadata App Storu používají externí obrázek GitHubu `screenshot/01.png`; obrázek se nepřibaluje. Bez změny provozní logiky.
+
+## 1.0.15 — 20. 12. 2026
+- Přehledná veřejná dokumentace CZ/EN: instalace, Core, uživatelská příručka, statistiky, data a obnova, interní API a příprava vydání. Upřesněn rozdíl mezi rotací volitelných záloh a uchováním obnovovacích snímků a mezi automaticky pozorovanými změnami a událostmi z logu.
+- Doplněny potvrzené odkazy GitHubu, hlášení chyb, repozitáře a dokumentace, odkaz autora a sjednoceny popisy App Store v 11 jazycích. Zachováno ID, licence, závislosti a stávající migrace.
+- Ochrana zdrojového repozitáře, čtecí kontroly GitHub CI, ověření veřejných odkazů a pokyny pro nepodepsané sestavení. Bez podpisu, publikace a změny chování aplikace.
+
+## 1.0.14 — 20. 12. 2026
+- Trvalé denní statistiky UTC v nativní databázi, pět úrovní, poznámky, rozpoznané aktualizace/údržba a pozorované změny instalovaných verzí. Minimální interval cronu pět minut a ruční sběr.
+- Transakční checkpoint před čištěním; ponechané řádky se znovu nezapočítávají, známé pozdní zápisy se sbírají a možná mezera po externí výměně/zkrácení je signalizována.
+- Globální výchozí zálohování (zapnuto), limit 1–100 spravovaných volitelných záloh (výchozí 5) a odstraňování nejstarších. Nezměněné úspěšné obnovovací snímky lze odstranit po 24 hodinách; změněné, přerušené a starší obnovy zůstávají chráněny.
+- Jedenáct jazyků, původní widget a rychlé akce beze změny.
+
+## 1.0.13 — 20. 12. 2026
+- Kontextové akce vedle počítadel: Smazat otevře formulář s předvolenými označenými řádky, Export stáhne výběr a Invertovat výběr obrátí zaškrtnutí aktuální stránky. Na úzké ploše se akce přesunou pod počítadla.
+
+## 1.0.12 — 20. 12. 2026
+- Kompaktní widget, prostá označitelná cesta, těsnější položky, omezení výšky bez posuvníku a tlačítko Otevřít log na nové kartě.
+
+## 1.0.11 — 20. 12. 2026
+- Widget pouze pro správce: cesta, velikost, čitelné záznamy, chyby a kritické položky, pět úrovní, přeskočené záznamy a poslední aktualizace. Omezený čtecí sběr při otevření a obnovení, bez periodického čtení či mazání.
+
+## 1.0.10 — 20. 12. 2026
+- Živá bilance označených záznamů na stránce a z filtrovaného množství; používá dokončený snímek počtů.
+
+## 1.0.9 — 20. 12. 2026
+- Mazání označených řádků podle fyzické identity a otisku, nebo všech záznamů odpovídajících aplikovaným filtrům. Zachovány úrovně i celý log.
+- Posílená bezpečnost experimentálního čištění: privátní adresář obnovy s manifestem, ponechání původního souboru, nepřepsání nově vzniklého aktivního logu, odmítnutí zastaralého či neúplného výběru. Běžná unixová oprávnění a zachování neplatných/nadlimitních řádků při selektivním čištění.
+- Obnovení seznamu a počtů, výsledek a cesta obnovy; nativní souběh zapisovačů vyžaduje izolované ověření.
+
+## 1.0.8 — 18. 12. 2026
+- Experimentální API živého čištění pro správce (úrovně nebo celý log), volitelná samostatná záloha, povinný obnovovací soubor. Pozdní zápisy mohou zůstat v obnově. Limit 64 MiB a kontrola neúplných či nadlimitních řádků.
+
+## 1.0.7 — 18. 12. 2026
+- Časový rozsah samostatně nad počty; rychlé volby jedné a dvou hodin na začátku. Offline čištění beze změny.
+
+## 1.0.6 — 18. 12. 2026
+- Počty podle filtrů, přesné zobrazení rozsahu a volby poslední hodiny/dvou hodin. Offline čištění beze změny.
+
+## 1.0.5 — 18. 12. 2026
+- Okamžité časové předvolby dnes, včera, 24 hodin, 7 či 30 dní a vše; místní kalendářní den včetně letního času. Přesné časové meze zůstávají při stránkování a exportu; ruční UTC data jsou nadále podporována.
+
+## 1.0.4 — 18. 12. 2026
+- Kompaktní rychlé počty a filtry; nastavení se čtyřmi záložkami a stavem exportu.
+- Potvrzované offline plány čištění úrovní nebo celého logu, tři potvrzení, volba zálohy. Offline nástroj validuje plán a váže otisk na log a konkrétní operaci; volitelný gzip archiv. Bez živého přepisování.
+
+## 1.0.3 — 18. 12. 2026
+- Výsuvné menu, společný dialog nastavení Core, barvy a náhledy, volitelná počítadla.
+- Přesné počty nad snímkem, omezené dávky čtení, přeskočené nečitelné řádky, rychlé filtry; odstranění zastaralých výsledků a výběru.
+
+## 1.0.2 — 18. 12. 2026
+- Celoplošná pracovní plocha s levým výsuvným menu, osobní předvolby viditelnosti a barev pěti úrovní, režim barvení.
+- Pokračování řídkého hledání do starších bloků, odlišení prázdného a částečného výsledku, export podle aktivních filtrů, individuální záloha označením řádku.
+- Lokalizace všech jedenácti jazyků.
+
+## 1.0.1 — 18. 12. 2026
+- Jednotný Docker instalátor HaCeSOFT s automatickou detekcí web/cron, průběhem, zálohou kódu, kontrolními součty a rollbackem.
+- Cílené nasazení bez globální aktualizace, změny režimu údržby nebo logů; bezpečná deaktivace.
+
+## 1.0.0 — 18. 12. 2026
+- Administrátorský prohlížeč, filtry závažnosti/aplikace/data/textu, plné podrobnosti logu.
+- Export JSON/TXT/CSV vybraných nebo filtrovaných záznamů, individuální JSON a schránka.
+- Samostatný offline nástroj s náhledem, potvrzením zastavení zapisovačů a volitelnou zálohou.
+- Integrace Shared App Core; bez vlastní databáze a živého přepisování.

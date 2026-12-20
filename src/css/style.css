@@ -1,0 +1,171 @@
+/* 2026-12-18 / 1.0.8: samostatný řádek časového rozsahu. */
+/* Rozložení protokolu a detailu. Předpony: žádné.
+ * 2026-12-18 / 1.0.0: první verze.
+ * 2026-12-18 / 1.0.2: celoplošné rozložení, posuvné menu a barvy úrovní.
+ * 2026-12-18 / 1.0.3: výsuvné ouško, samostatné nastavení a počítadla.
+ * 2026-12-18 / 1.0.4: centrované kompaktní filtry a záložky nastavení.
+ * 2026-12-18 / 1.0.5: kompaktní časové předvolby.
+ * 2026-12-20 / 1.0.13: kontextové akce na levé straně přehledu. */
+#hc-logmanager{position:relative;width:100%;max-width:none;min-width:0;margin:0;padding:0;min-height:0;height:var(--hc-shared-app-core-available-height,calc(100dvh - var(--hc-shared-app-core-top-offset,50px)));max-height:none;overflow:hidden;color:var(--color-main-text);--hc-log-menu-width:min(320px,calc(100% - 44px))}
+#hc-logmanager [hidden]{display:none!important}
+#hc-logmanager .hc-log-header{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:12px;padding:8px 14px;min-height:56px;border-bottom:1px solid var(--color-border)}
+.hc-log-header h2{margin:0;font-size:21px;font-weight:650;line-height:1.2}
+.hc-log-title{min-width:0}
+.hc-log-header small{display:block;color:var(--color-text-maxcontrast);font-size:11px}
+#hc-logmanager .hc-log-menu-toggle{position:absolute;left:0;top:50%;transform:translateY(-50%);z-index:6;width:30px;min-width:30px;height:68px;min-height:68px;font-size:28px;padding:0!important;margin:0!important;border-radius:0 10px 10px 0;background:var(--color-primary-element);color:var(--color-primary-element-text)}
+#hc-logmanager .hc-log-menu-toggle[aria-expanded="true"]{left:var(--hc-log-menu-width)}
+.hc-log-header img{flex:none}
+.hc-log-filter-indicator{margin-left:auto;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--color-text-maxcontrast)}
+.hc-log-workspace{display:flex;position:relative;flex:1 1 auto;width:100%;min-width:0;min-height:0;overflow:hidden}
+.hc-log-menu{position:absolute;inset:0 auto 0 0;display:flex;width:var(--hc-log-menu-width);box-sizing:border-box;min-height:0;flex-direction:column;background:var(--color-main-background);border-right:1px solid var(--color-border);z-index:5;box-shadow:6px 0 24px #0005;animation:hc-log-slide-in .18s ease-out}
+@keyframes hc-log-slide-in{from{transform:translateX(-100%)}to{transform:translateX(0)}}
+@media(prefers-reduced-motion:reduce){.hc-log-menu{animation:none}}
+.hc-log-menu-head{display:flex;align-items:center;justify-content:space-between;padding:6px 12px;border-bottom:1px solid var(--color-border)}
+.hc-log-menu-head button{font-size:22px;min-width:44px;min-height:44px;margin:0}
+.hc-log-menu-scroll{flex:1 1 auto;min-height:0;padding:6px 12px;overflow:auto;overscroll-behavior:contain}
+.hc-log-menu-footer{display:flex;flex-direction:column;gap:4px;flex:none;padding:9px 12px;border-top:1px solid var(--color-border);background:var(--color-main-background)}
+.hc-log-menu-footer button{width:100%;text-align:left}
+.hc-log-section{border-bottom:1px solid var(--color-border)}
+.hc-log-section summary{padding:11px 1px;cursor:pointer;font-weight:650;font-size:14px}
+.hc-log-fields{display:flex;flex-direction:column;gap:7px;padding:2px 0 12px}
+.hc-log-fields label{display:flex;flex-direction:column;min-width:0;gap:3px;font-size:13px;font-weight:500}
+.hc-log-fields input:not([type=checkbox]):not([type=color]),.hc-log-fields select,.hc-log-fields button{width:100%;min-width:0;max-width:100%;margin:0;min-height:35px}
+.hc-log-fields button{white-space:normal;overflow-wrap:anywhere;line-height:1.25;padding:7px 10px}
+.hc-log-period-fields{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:500;min-width:0}
+.hc-log-period-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+#hc-logmanager .hc-log-period-grid button{font-size:12px;padding:5px 6px;min-height:34px}
+#hc-logmanager .hc-log-period-grid button[aria-pressed="true"]{background:var(--color-primary-element);color:var(--color-primary-element-text);border-color:var(--color-primary-element);font-weight:700}
+@media(pointer:coarse){#hc-logmanager .hc-log-period-grid button{min-height:44px}}
+.hc-log-date-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.hc-log-date-fields input{padding:4px;box-sizing:border-box;font-size:12px}
+.hc-log-fields .hc-log-checkbox{flex-direction:row;align-items:center;gap:8px;min-height:30px}
+#hc-logmanager input[type=checkbox]{appearance:auto;width:17px;height:17px;flex:none;margin:0;accent-color:var(--color-primary-element,#0082c9)}
+.hc-log-level-setting{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.hc-log-level-setting input[type=color]{width:48px;min-width:48px;height:32px;min-height:32px;margin:0;padding:3px;cursor:pointer}
+.hc-log-muted{font-size:12px;color:var(--color-text-maxcontrast);margin:0;overflow-wrap:anywhere}
+.hc-log-main{display:flex;flex:1 1 auto;flex-direction:column;min-width:0;min-height:0;overflow:hidden;padding:0 10px 0 36px}
+#hc-log-status,#hc-log-start{padding:8px 4px;color:var(--color-text-maxcontrast);font-size:13px;overflow-wrap:anywhere}
+#hc-log-start:empty{display:none}
+.hc-log-table-wrap{flex:1 1 auto;min-height:0;min-width:0;overflow:auto;margin:0;overscroll-behavior:contain}
+.hc-log-table{width:100%;min-width:690px;border-collapse:separate;border-spacing:0 4px}
+.hc-log-table th{text-align:left;position:sticky;top:0;background:var(--color-main-background);z-index:2;font-size:12px;border-bottom:1px solid var(--color-border)}
+.hc-log-table td,.hc-log-table th{padding:7px 9px;vertical-align:middle}
+.hc-log-table td{background:var(--hc-log-row-bg,var(--color-background-hover));color:var(--hc-log-row-fg,var(--color-main-text));border-top:1px solid transparent;border-bottom:1px solid transparent}
+.hc-log-table td:first-child{width:36px;border-radius:7px 0 0 7px;border-left:4px solid var(--hc-log-row-accent,transparent)}
+.hc-log-table td:last-child{width:1%;border-radius:0 7px 7px 0}
+.hc-log-table td:nth-child(2){white-space:nowrap;font-variant-numeric:tabular-nums;font-size:12px;width:1%}
+.hc-log-table td:nth-child(3){width:1%;white-space:nowrap}
+.hc-log-table td:nth-child(4){max-width:200px;overflow-wrap:anywhere;width:12%;font-size:12px}
+.hc-log-table td:nth-child(5){white-space:pre-wrap;overflow-wrap:anywhere;min-width:170px;font-size:13px;line-height:1.35}
+.hc-log-table tr:focus-within td,.hc-log-table tr:hover td{border-block-color:var(--hc-log-row-fg,var(--color-text-maxcontrast))}
+.hc-log-table td button{font-size:12px;min-height:30px;margin:0;white-space:nowrap;background:transparent;color:inherit;border:1px solid currentColor}
+.hc-log-level{font-weight:650;display:inline-block;white-space:nowrap;font-size:12px;background:var(--hc-log-row-accent,transparent);color:var(--hc-log-accent-fg,inherit);padding:3px 6px;border-radius:5px}
+.hc-log-pagination{display:flex;flex:none;align-items:center;justify-content:center;gap:8px;padding:6px 0;border-top:1px solid var(--color-border)}
+.hc-log-json{white-space:pre-wrap;overflow-wrap:anywhere;max-height:65vh;overflow:auto;font-family:monospace;font-size:12px;padding:12px;background:var(--color-background-hover)}
+#hc-logmanager .hc-log-backdrop{display:block;position:absolute;inset:0;width:100%;height:100%;z-index:4;margin:0!important;padding:0!important;background:#0006!important;border:0!important;border-radius:0!important}
+/* Ponecháme počítadla uprostřed, akce vedle nich vlevo; na úzkém plátně pod nimi. */
+.hc-log-toolbar{flex:none;min-width:0;container-type:inline-size}
+.hc-log-toolbar-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,min(50%,740px)) minmax(0,1fr);align-items:end;column-gap:8px;min-width:0}
+.hc-log-toolbar-layout .hc-log-counts{grid-column:2;grid-row:1}
+.hc-log-quick-actions{grid-column:1;grid-row:1;display:flex;flex-wrap:wrap;justify-content:flex-start;align-items:center;gap:6px;min-width:0;padding:10px 0 4px}
+#hc-logmanager .hc-log-quick-actions button{margin:0;min-width:0;max-width:100%;width:auto;min-height:32px;font-size:13px;font-weight:650;line-height:1.2;padding:5px 10px;white-space:normal;overflow-wrap:anywhere}
+#hc-logmanager .hc-log-quick-actions .hc-log-quick-danger{background:var(--color-error,#c83232);border-color:transparent;color:var(--color-error-text,#fff)}
+#hc-logmanager .hc-log-quick-actions button:disabled{opacity:.5;cursor:not-allowed}
+@container(max-width:1199px){
+    .hc-log-toolbar-layout{grid-template-columns:minmax(0,1fr);column-gap:0}
+    .hc-log-toolbar-layout .hc-log-counts{grid-column:1;grid-row:1}
+    .hc-log-quick-actions{grid-column:1;grid-row:2;padding:4px 0}
+}
+@media(pointer:coarse){#hc-logmanager .hc-log-quick-actions button{min-height:44px}}
+.hc-log-counts{flex:none;padding:10px 0 4px;min-width:0}
+.hc-log-counts-head{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;font-size:12px;margin-bottom:5px;text-align:center}
+#hc-log-counts-status{color:var(--color-text-maxcontrast)}
+.hc-log-counts-range-row{text-align:center;font-size:12px;margin:0 0 6px;overflow-wrap:anywhere}
+.hc-log-counts-grid{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+#hc-logmanager .hc-log-count{display:flex;flex:0 1 auto;align-items:center;justify-content:center;gap:9px;min-width:0;width:auto;padding:5px 11px;margin:0;min-height:32px;font-size:13px;background:var(--hc-log-count-bg,var(--color-background-hover));color:var(--hc-log-count-fg,var(--color-main-text));border:2px solid transparent;border-radius:7px;white-space:normal}
+#hc-logmanager .hc-log-count[aria-pressed="true"]{border-color:currentColor;box-shadow:0 0 0 1px var(--color-main-background),0 0 0 2px var(--color-primary-element)}
+#hc-logmanager .hc-log-count-total{background:var(--color-primary-element);color:var(--color-primary-element-text)}
+#hc-logmanager .hc-log-count:focus-visible{outline:2px solid var(--color-primary-element);outline-offset:2px}
+.hc-log-count strong{font-variant-numeric:tabular-nums;font-weight:750}
+.hc-log-settings-card [hidden]{display:none!important}
+.hc-log-settings-tabs{display:flex;flex-wrap:wrap;gap:5px;padding-bottom:8px;border-bottom:1px solid var(--color-border)}
+.hc-log-settings-tabs button{flex:0 1 auto;margin:0;padding:7px 10px;min-height:36px;font-size:13px;white-space:normal}
+.hc-log-settings-tabs button[aria-selected="true"]{background:var(--color-primary-element);color:var(--color-primary-element-text);border-color:var(--color-primary-element)}
+.hc-log-settings-panel{display:flex;flex-direction:column;gap:11px;min-width:0}
+.hc-log-settings-panel fieldset{border:1px solid var(--color-border);border-radius:8px;min-width:0;padding:10px;margin:0}
+.hc-log-settings-panel legend{padding:0 5px;font-weight:650}
+.hc-log-cleanup-levels{display:flex;gap:5px 13px;flex-wrap:wrap;padding:4px 0 6px 25px}
+.hc-log-settings-card input[type=radio]{appearance:auto;flex:none;width:17px;height:17px;margin:0;accent-color:var(--color-primary-element)}
+.hc-log-cleanup-warning{margin:0;padding:10px 12px;border-left:4px solid var(--color-warning,#e6a700);background:var(--color-background-hover);border-radius:4px}
+.hc-log-settings-card .hc-log-danger{background:#ff0000;color:#fff;border-color:#ff0000;font-weight:700}
+.hc-log-settings-card .hc-log-danger:disabled{opacity:.48;cursor:not-allowed}
+.hc-log-command{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;background:var(--color-background-hover);border:1px solid var(--color-border);padding:10px;border-radius:6px;font-size:12px;margin:0}
+.hc-log-empty{padding:42px 12px;text-align:center;color:var(--color-text-maxcontrast);font-size:15px}
+.hc-log-settings-card{display:flex;flex-direction:column;gap:12px;min-width:0}
+.hc-log-settings-card h3{margin:0;font-size:16px}
+.hc-log-settings-card .hc-log-level-setting{display:grid;grid-template-columns:minmax(0,1fr) 48px minmax(78px,96px);gap:8px}
+.hc-log-settings-card .hc-log-checkbox{display:flex;align-items:center;gap:8px;min-height:36px}
+.hc-log-settings-card input[type=checkbox]{appearance:auto;width:17px;height:17px;flex:none;margin:0;accent-color:var(--color-primary-element,#0082c9)}
+.hc-log-settings-card input[type=text]{min-width:0;width:100%;box-sizing:border-box;margin:0;font-family:monospace}
+.hc-log-settings-card input[aria-invalid="true"]{border-color:var(--color-error,#c00)}
+.hc-log-color-preview{flex:1;min-width:0;padding:7px 8px;border-radius:6px;font-weight:650;overflow-wrap:anywhere}
+.hc-log-settings-actions{display:flex;flex-wrap:wrap;gap:6px}
+@container(max-width:600px){
+    .hc-log-header h2{font-size:18px}
+    #hc-logmanager .hc-log-count{font-size:12px;padding:4px 8px;min-height:34px}
+}
+@media(pointer:coarse){.hc-log-fields button,.hc-log-fields select,.hc-log-fields input:not([type=checkbox]):not([type=color]){min-height:44px}.hc-log-section summary{min-height:44px}}
+
+@media(pointer:coarse){#hc-logmanager .hc-log-count{min-height:44px}.hc-log-settings-tabs button,.hc-log-settings-card button{min-height:44px}}
+
+/* 2026-12-20 / 1.0.14: archivní statistiky a globální politika záloh. */
+.hc-log-statistics {display:grid;gap:12px;min-width:0;padding:4px;}
+.hc-log-stat-controls,.hc-log-stat-totals {display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.hc-log-stat-controls label {display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+.hc-log-stat-total {border:1px solid var(--color-border);border-left-width:4px;border-radius:6px;padding:7px 10px;font-weight:600;}
+.hc-log-stat-chart {display:flex;align-items:end;gap:2px;height:135px;padding:6px 0;border-bottom:1px solid var(--color-border);overflow:hidden;}
+.hc-log-stat-column {flex:1;min-width:1px;height:100%;display:flex;flex-direction:column;justify-content:flex-end;}
+.hc-log-stat-unknown {height:3px;background:var(--color-border);}
+.hc-log-stat-table-wrap {overflow:auto;max-height:46vh;border:1px solid var(--color-border);border-radius:8px;}
+.hc-log-stat-table {width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;}
+.hc-log-stat-table th,.hc-log-stat-table td {padding:6px 8px;text-align:right;border-bottom:1px solid var(--color-border);white-space:nowrap;vertical-align:top;}
+.hc-log-stat-table th {position:sticky;top:0;background:var(--color-main-background);z-index:1;}
+.hc-log-stat-table th:first-child,.hc-log-stat-table td:first-child,.hc-log-stat-table th:last-child,.hc-log-stat-table td:last-child {text-align:left;}
+.hc-log-stat-table td:last-child {white-space:normal;min-width:155px;}
+.hc-log-stat-note,.hc-log-stat-event {overflow-wrap:anywhere;white-space:pre-wrap;margin:2px 0 5px;}
+.hc-log-stat-event {font-size:12px;color:var(--color-text-maxcontrast);}
+.hc-log-stat-note-editor {display:grid;gap:6px;}
+.hc-log-stat-note-editor[hidden] {display:none;}
+.hc-log-stat-note-editor textarea {width:100%;box-sizing:border-box;}
+.hc-log-policy {border:1px solid var(--color-border);border-radius:8px;padding:8px;margin:6px 0;}
+.hc-log-policy input[type=number] {width:75px;}
+.hc-log-menu-footer {display:flex;gap:6px;flex-wrap:wrap;}
+.hc-log-menu-footer button {flex:1;}
+.hc-log-stat-chart-axis {display:flex;justify-content:space-between;font-size:12px;color:var(--color-text-maxcontrast);margin-top:-8px;}
+
+/* 2026-12-20 / 1.0.17: kompaktní karta mazání, bez skrývání bezpečnostních informací. */
+.hc-log-settings-card{container-type:inline-size}
+#hc-log-panel-cleanup{gap:9px}
+.hc-log-cleanup-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:stretch;gap:12px;min-width:0}
+.hc-log-cleanup-columns .hc-log-cleanup-fieldset{padding:9px 10px 10px;overflow-wrap:anywhere;min-width:0}
+#hc-log-panel-cleanup .hc-log-checkbox{min-height:30px;line-height:1.35;padding:3px 0}
+#hc-log-panel-cleanup .hc-log-cleanup-warning{padding:8px 11px;line-height:1.4}
+#hc-log-panel-cleanup .hc-log-cleanup-levels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 6px;padding:0 0 3px 25px}
+#hc-log-panel-cleanup .hc-log-cleanup-levels .hc-log-checkbox{min-height:28px}
+#hc-log-panel-cleanup .hc-log-policy{margin:6px 0 0;padding:7px 8px 8px}
+.hc-log-policy-controls{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.hc-log-policy-controls label{display:flex;align-items:center;flex-wrap:wrap;gap:5px;min-width:0}
+#hc-log-panel-cleanup .hc-log-policy-controls input[type=number]{width:64px;min-width:0}
+#hc-log-panel-cleanup .hc-log-policy-controls button{margin:0;min-height:32px}
+#hc-log-panel-cleanup p:not(.hc-log-cleanup-warning){margin:4px 0 0;line-height:1.4;overflow-wrap:anywhere}
+#hc-log-panel-cleanup p:empty:not(.hc-log-cleanup-warning){display:none}
+.hc-log-cleanup-actions{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;border-top:1px solid var(--color-border);padding-top:7px}
+.hc-log-cleanup-confirmations{min-width:0}
+#hc-log-panel-cleanup .hc-log-danger{margin:0;min-width:152px;min-height:40px;padding:8px 18px;white-space:normal}
+@container(max-width:660px){
+    .hc-log-cleanup-columns,.hc-log-cleanup-actions{grid-template-columns:minmax(0,1fr)}
+    #hc-log-panel-cleanup .hc-log-danger{width:100%}
+}
+@media(pointer:coarse){
+    #hc-log-panel-cleanup .hc-log-checkbox,#hc-log-panel-cleanup .hc-log-cleanup-levels .hc-log-checkbox,#hc-log-panel-cleanup .hc-log-policy-controls button,#hc-log-panel-cleanup .hc-log-danger{min-height:44px}
+}

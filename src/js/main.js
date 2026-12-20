@@ -1,0 +1,1239 @@
+/**
+ * Správcovský prohlížeč, filtrování a export bez vkládání logů jako HTML.
+ * Předpony: h DOM, o objekt, a pole, s řetězec, n číslo, b bool, fn funkce.
+ * 2026-12-18 / 1.0.0: první verze.
+ * 2026-12-18 / 1.0.2: výsuvné menu, osobní předvolby, barvy a hledání i ve starších blocích.
+ * 2026-12-18 / 1.0.3: samostatná karta nastavení, přehled logu a čistý stav po změně filtru.
+ * 2026-12-18 / 1.0.4: čtyři záložky nastavení, celkový počet a potvrzený offline plán čištění.
+ * 2026-12-18 / 1.0.5: rychlé kalendářní a klouzavé časové filtry.
+ 
+ * 2026-12-18 / 1.0.6: počty podle filtrů a rozšířené časové předvolby.
+ * 2026-12-20 / 1.0.9: volba označených a filtrovaných záznamů pro mazání.
+ * 2026-12-20 / 1.0.10: bilance označených záznamů na stránce a v aktivním filtru.
+ * 2026-12-20 / 1.0.14: trvalé denní statistiky, poznámky, politika záloh.
+ * 2026-12-20 / 1.0.13: kontextové akce nad označenými záznamy.
+ * 2026-12-20 / 1.0.17: zobrazení voleb úrovní pouze u příslušného rozsahu mazání. */
+// -------------------------------------------------------------------
+/** Spustí aplikaci po načtení DOM. @returns {void} */
+function fnStartLogManager() {
+    'use strict';
+    const sApp = 'hc_hclogmanager';
+    const hRoot = document.getElementById('hc-logmanager');
+    if (!hRoot) return;
+    const oCore = window.HcSharedAppCore;
+    const fnT = sText => window.t ? window.t(sApp, sText) : sText;
+    const fnEl = sId => document.getElementById('hc-log-' + sId);
+    const aLevels = ['Debug','Info','Warning','Error','Fatal'];
+    const oDefaults = Object.freeze({levelsMask:31,colorRows:true,showCounts:true,color0:'#dcefd7',color1:'#d6eaf5',color2:'#fff3d4',color3:'#f4d7d9',color4:'#d9c2e9'});
+    let oSettings = {...oDefaults}, oSettingsClient = null, bSaving = false;
+    let aRows = [], aRecordIds = [], aHistory = [], sCursor = '', sNext = '', oActive = null, bBusy = false;
+    let oCountRequest = null, aLogCounts = null, aActiveCounts = null;
+    let oAbout = null;
+    const oPeriodLabels = Object.freeze({today:'Today',yesterday:'Yesterday','1h':'Last 1 hour','2h':'Last 2 hours','24h':'Last 24 hours','7d':'Last 7 days','30d':'Last 30 days',all:'All time'});
+    let sPeriod = 'all';
+    let oCleanupPolicy = {backup:true,limit:5};
+    let bStatBusy = false, sNoteDay = '', bPolicyBusy = false;
+    const aSettingsTabs = ['display','export','cleanup','about'];
+    const oSelected = new Set();
+    const oApps = new Set(['PHP','core','cron','index','no app in context','updater']);
+
+    // -------------------------------------------------------------------
+    /** Zobrazí text stavu. @param {string} sText Zpráva. @returns {void} */
+    function fnStatus(sText) {
+        fnEl('status-text').textContent = sText;
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Vypočte přesný interval podle místního času prohlížeče.
+     * Kalendářní dny respektují přechod letního času; 24 h / 7 / 30 dní
+     * jsou pevné délky, nikoli zaokrouhlení na kalendářní dny.
+     * @param {string} sChoice Identifikátor předvolby.
+     * @param {Date} oNow Okamžik potvrzení filtru.
+     * @returns {{since: number|null, until: number|null}} Hranice v Unix sekundách.
+     */
+    function fnPeriodRange(sChoice,oNow=new Date()) {
+        if (sChoice === 'today' || sChoice === 'yesterday') {
+            const nOffset = sChoice === 'yesterday' ? -1 : 0;
+            const oStart = new Date(oNow.getFullYear(),oNow.getMonth(),oNow.getDate()+nOffset);
+            const oEnd = new Date(oNow.getFullYear(),oNow.getMonth(),oNow.getDate()+nOffset+1);
+            return {since:Math.floor(oStart.getTime()/1000),until:Math.floor(oEnd.getTime()/1000)};
+        }
+        const nHours = {'1h':1,'2h':2,'24h':24,'7d':168,'30d':720}[sChoice];
+        if (nHours) {
+            const nNow = Math.ceil(oNow.getTime()/1000);
+            return {since:nNow-nHours*3600,until:nNow};
+        }
+        return {since:null,until:null};
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Přečte filtry, časové hranice zmrazí pro stránkování a export. @returns {object} Aktuální hodnoty formuláře. */
+    function fnFilters() {
+        const sFrom = fnEl('from').value;
+        const sTo = fnEl('to').value;
+        if (sFrom || sTo) sPeriod = 'custom';
+        else if (sPeriod === 'custom') sPeriod = 'all';
+        return {query:fnEl('query').value.trim(),app:fnEl('app').value.trim(),level:fnEl('level').value,
+            levels:fnVisibleLevels(),from:sFrom,to:sTo,hc:fnEl('hc').checked,
+            period:sPeriod,...fnPeriodRange(sPeriod)};
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Aktualizuje zvýraznění a dostupnost rychlých časových tlačítek.
+     * @returns {void}
+     */
+    function fnPeriodControls() {
+        for (const sChoice of Object.keys(oPeriodLabels)) {
+            const hButton = fnEl('period-'+sChoice);
+            hButton.disabled = bBusy || bSaving;
+            hButton.setAttribute('aria-pressed',String(sPeriod === sChoice));
+        }
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Aplikuje vybranou časovou předvolbu bez dalšího potvrzení.
+     * Ostatní filtry z formuláře ponechá, ruční data vyprázdní.
+     * @param {string} sChoice Identifikátor předvolby.
+     * @returns {void}
+     */
+    function fnSelectPeriod(sChoice) {
+        if (bBusy || bSaving || !Object.hasOwn(oPeriodLabels,sChoice)) return;
+        sPeriod = sChoice;
+        fnEl('from').value = '';
+        fnEl('to').value = '';
+        fnPeriodControls();
+        fnMenu(false);
+        fnLoad();
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Ruční výběr od/do zruší rychlou předvolbu; aplikuje jej běžné tlačítko Použít. @returns {void} */
+    function fnManualPeriod() {
+        sPeriod = fnEl('from').value || fnEl('to').value ? 'custom' : 'all';
+        fnPeriodControls();
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Vrátí seznam povolených úrovní z uložené masky. @returns {number[]} Úrovně. */
+    function fnVisibleLevels() {
+        return aLevels.map((sLevel,nLevel)=>nLevel).filter(nLevel=>(oSettings.levelsMask & (1 << nLevel)) !== 0);
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Otevře nebo zavře levé menu. @param {boolean} bOpen Viditelnost. @param {boolean} bFocus Obnovit fokus. @returns {void} */
+    function fnMenu(bOpen,bFocus=true) {
+        fnEl('menu').hidden = !bOpen;
+        fnEl('backdrop').hidden = !bOpen;
+        const hToggle = fnEl('menu-toggle');
+        hToggle.setAttribute('aria-expanded',String(bOpen));
+        hToggle.textContent = bOpen ? '‹' : '›';
+        const sLabel = fnT(bOpen ? 'Close menu' : 'Menu');
+        hToggle.setAttribute('aria-label',sLabel);
+        hToggle.title = sLabel;
+        hRoot.querySelector('.hc-log-main').inert = bOpen;
+        if (bFocus && !bOpen) hToggle.focus();
+        if (bFocus && bOpen) fnEl('menu-close').focus();
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Promítne předvolby do formuláře a nabídky filtrů. @returns {void} */
+    function fnSettingsControls() {
+        const aVisible = fnVisibleLevels();
+        for (let nLevel=0;nLevel<5;nLevel++) {
+            fnEl('show-'+nLevel).checked = aVisible.includes(nLevel);
+            fnEl('color-'+nLevel).value = oSettings['color'+nLevel];
+            fnEl('hex-'+nLevel).value = oSettings['color'+nLevel];
+            fnPreviewColor(nLevel,false);
+        }
+        fnEl('color-rows').checked = oSettings.colorRows;
+        fnEl('show-counts').checked = oSettings.showCounts;
+        for (const hOption of fnEl('level').options) {
+            hOption.disabled = hOption.value !== '' && !aVisible.includes(Number(hOption.value));
+        }
+        if (fnEl('level').value !== '' && !aVisible.includes(Number(fnEl('level').value))) fnEl('level').value = '';
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Ověří serverovou odpověď před použitím barev v CSS. @param {object} oValues Hodnoty. @returns {object} Bezpečné předvolby. */
+    function fnNormalizeSettings(oValues) {
+        const oResult = {...oDefaults};
+        if (Number.isInteger(oValues?.levelsMask) && oValues.levelsMask >= 1 && oValues.levelsMask <= 31) oResult.levelsMask = oValues.levelsMask;
+        if (typeof oValues?.colorRows === 'boolean') oResult.colorRows = oValues.colorRows;
+        if (typeof oValues?.showCounts === 'boolean') oResult.showCounts = oValues.showCounts;
+        for (let nLevel=0;nLevel<5;nLevel++) {
+            const sKey = 'color'+nLevel;
+            if (typeof oValues?.[sKey] === 'string' && /^#[0-9a-f]{6}$/i.test(oValues[sKey])) oResult[sKey] = oValues[sKey];
+        }
+        return oResult;
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Synchronizuje nativní volič s hexadecimálním vstupem a kontrastním náhledem.
+     * @param {number} nLevel Index úrovně. @param {boolean} bPicker Změna z voliče.
+     * @returns {boolean} Zda je aktuální barva platná.
+     */
+    function fnPreviewColor(nLevel,bPicker) {
+        const hPicker = fnEl('color-'+nLevel);
+        const hHex = fnEl('hex-'+nLevel);
+        if (bPicker) hHex.value = hPicker.value;
+        const sColor = hHex.value.trim();
+        const bValid = /^#[0-9a-f]{6}$/i.test(sColor);
+        hHex.setAttribute('aria-invalid',String(!bValid));
+        if (!bValid) return false;
+        hPicker.value = sColor;
+        const hPreview = fnEl('preview-'+nLevel);
+        hPreview.style.backgroundColor = sColor;
+        hPreview.style.color = fnContrast(sColor);
+        return true;
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Přepne viditelnou záložku a připojí nebo uvolní sdílený About.
+     * @param {string} sTab Identifikátor záložky.
+     * @returns {void}
+     */
+    function fnSelectSettingsTab(sTab) {
+        if (!aSettingsTabs.includes(sTab)) return;
+        for (const sName of aSettingsTabs) {
+            const bActive = sName === sTab;
+            const hTab = fnEl('tab-'+sName);
+            hTab.setAttribute('aria-selected',String(bActive));
+            hTab.tabIndex = bActive ? 0 : -1;
+            fnEl('panel-'+sName).hidden = !bActive;
+        }
+        if (sTab === 'about' && !oAbout) {
+            oAbout = oCore.about.mount(fnEl('about-host'),{app:{id:sApp},heading:false});
+        } else if (sTab !== 'about' && oAbout) {
+            oAbout.destroy?.();
+            oAbout = null;
+            fnEl('about-host').replaceChildren();
+        }
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Umožní klávesnicí přecházet mezi záložkami nastavení.
+     * @param {KeyboardEvent} oEvent Událost klávesy.
+     * @returns {void}
+     */
+    function fnSettingsTabKey(oEvent) {
+        const sTab = oEvent.target.id.replace('hc-log-tab-','');
+        const nCurrent = aSettingsTabs.indexOf(sTab);
+        if (nCurrent < 0) return;
+        let nNext = nCurrent;
+        if (oEvent.key === 'ArrowRight') nNext = (nCurrent+1)%aSettingsTabs.length;
+        else if (oEvent.key === 'ArrowLeft') nNext = (nCurrent+aSettingsTabs.length-1)%aSettingsTabs.length;
+        else if (oEvent.key === 'Home') nNext = 0;
+        else if (oEvent.key === 'End') nNext = aSettingsTabs.length-1;
+        else return;
+        oEvent.preventDefault();
+        fnSelectSettingsTab(aSettingsTabs[nNext]);
+        fnEl('tab-'+aSettingsTabs[nNext]).focus();
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Otevře nastavení ve společném Core dialogu, případně na konkrétní záložce.
+     * @param {string} sTab Záložka při otevření.
+     * @returns {void}
+     */
+    function fnOpenSettings(sTab='display') {
+        fnMenu(false,sTab==='display');
+        if (!bSaving) fnSettingsControls();
+        fnResetCleanup();
+        fnSelectSettingsTab(sTab);
+        const hSettings = fnEl('settings');
+        oCore.dialogs.open({
+            title:fnT('Settings'),
+            content:hSettings,
+            size:'large',
+            closeLabel:fnT('Close'),
+            onClose:()=>{
+                fnEl('settings-host').append(hSettings);
+                fnSelectSettingsTab('display');
+                fnResetCleanup();
+            }
+        });
+        fnButtons();
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Zapíše předvolby přes Core; při změně viditelnosti načte seznam, jinak přebarví stávající řádky. @param {boolean} bReset Výchozí předvolby. @returns {Promise<void>} Stav zápisu. */
+    async function fnSaveSettings(bReset=false) {
+        if (bBusy || bSaving) return;
+        const oValues = {...oDefaults};
+        if (!bReset) {
+            oValues.levelsMask = 0;
+            oValues.colorRows = fnEl('color-rows').checked;
+            oValues.showCounts = fnEl('show-counts').checked;
+            for (let nLevel=0;nLevel<5;nLevel++) {
+                if (fnEl('show-'+nLevel).checked) oValues.levelsMask |= (1 << nLevel);
+                if (!fnPreviewColor(nLevel,false)) {
+                    fnEl('settings-status').textContent = fnT('Invalid display settings.');
+                    fnEl('hex-'+nLevel).focus();
+                    return;
+                }
+                oValues['color'+nLevel] = fnEl('color-'+nLevel).value;
+            }
+        }
+        if (!oValues.levelsMask) {
+            fnEl('settings-status').textContent = fnT('Select at least one level.');
+            return;
+        }
+        bSaving = true; fnButtons();
+        const oPrevious = oSettings;
+        let bSaved = false;
+        try {
+            oSettings = fnNormalizeSettings(await oSettingsClient.save(oValues));
+            fnSettingsControls();
+            fnEl('settings-status').textContent = fnT('Settings saved.');
+            bSaved = true;
+        } catch {
+            fnEl('settings-status').textContent = fnT('Could not save settings.');
+        } finally {
+            bSaving = false; fnButtons();
+        }
+        if (bSaved) {
+            fnCountControls();
+            if (oPrevious.showCounts !== oSettings.showCounts) fnLoadCounts();
+            if (oPrevious.levelsMask !== oSettings.levelsMask) await fnLoad();
+            else fnRender();
+        }
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Vybere černou nebo bílou s vyšším kontrastem vůči zadanému RGB pozadí. @param {string} sColor Barva #RRGGBB. @returns {string} Barva textu. */
+    function fnContrast(sColor) {
+        const aRgb = [1,3,5].map(nOffset=>{
+            const nSrgb = parseInt(sColor.slice(nOffset,nOffset+2),16)/255;
+            return nSrgb <= 0.04045 ? nSrgb/12.92 : ((nSrgb+0.055)/1.055)**2.4;
+        });
+        const nLuminance = 0.2126*aRgb[0]+0.7152*aRgb[1]+0.0722*aRgb[2];
+        return nLuminance > 0.179 ? '#000000' : '#ffffff';
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Promítne úroveň a barvu do řádku, nepracuje s obsahem logu. @param {HTMLElement} hRow Řádek. @param {number} nLevel Úroveň. @returns {void} */
+    function fnColorRow(hRow,nLevel) {
+        if (!Number.isInteger(nLevel) || nLevel < 0 || nLevel > 4) return;
+        const sColor = oSettings['color'+nLevel];
+        hRow.style.setProperty('--hc-log-row-accent',sColor);
+        hRow.style.setProperty('--hc-log-accent-fg',fnContrast(sColor));
+        if (oSettings.colorRows) {
+            hRow.style.setProperty('--hc-log-row-bg',sColor);
+            hRow.style.setProperty('--hc-log-row-fg',fnContrast(sColor));
+        }
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Promítne osobní barvy, viditelnost a stav filtrů do přehledu. @returns {void} */
+    function fnCountControls() {
+        fnEl('counts').hidden = !oSettings.showCounts;
+        const hTotal = fnEl('count-total');
+        hTotal.disabled = bBusy || bSaving;
+        hTotal.setAttribute('aria-pressed',String(oActive?.level === ''));
+        for (let nLevel=0;nLevel<5;nLevel++) {
+            const hCount = fnEl('count-'+nLevel);
+            const sColor = oSettings['color'+nLevel];
+            hCount.style.setProperty('--hc-log-count-bg',sColor);
+            hCount.style.setProperty('--hc-log-count-fg',fnContrast(sColor));
+            hCount.disabled = bBusy || bSaving || !fnVisibleLevels().includes(nLevel);
+            hCount.setAttribute('aria-pressed',String(oActive?.level === String(nLevel)));
+        }
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Asynchronně sečte celý snímek logu po omezených blocích. Starší požadavek
+     * ruší při obnově nebo vypnutí; neúplné počty nikdy nevydává za konečné.
+     * @returns {Promise<void>} Stav načtení.
+     */
+    async function fnLoadCounts() {
+        oCountRequest?.abort();
+        oCountRequest = null;
+        aLogCounts = null;
+        aActiveCounts = null;
+        fnCountControls();
+        fnCleanupControls();
+        fnSelectionBalance();
+        if (!oSettings.showCounts || !oActive) return;
+        const oFilters = {...oActive};
+        const sLabel = Object.hasOwn(oPeriodLabels,oFilters.period) ? fnT(oPeriodLabels[oFilters.period]) : [oFilters.from,oFilters.to].filter(Boolean).join(' – ') + ' UTC';
+        const sBounds = oFilters.since !== null ? ' · ' + new Date(oFilters.since*1000).toLocaleString() + ' – ' + new Date(oFilters.until*1000).toLocaleString() : '';
+        fnEl('counts-range').textContent = sLabel + sBounds;
+        const bWholeLog = !oFilters.query && !oFilters.app && !oFilters.hc && !oFilters.from && !oFilters.to && oFilters.since === null;
+        const oRequest = new AbortController();
+        oCountRequest = oRequest;
+        const aCounts = [0,0,0,0,0];
+        let nSkipped = 0, sPage = '';
+        for (let nLevel=0;nLevel<5;nLevel++) fnEl('count-value-'+nLevel).textContent = '–';
+        fnEl('count-value-total').textContent = '–';
+        fnEl('counts-status').textContent = fnT('Counting log records…');
+        try {
+            do {
+                const oResponse = await fetch(OC.generateUrl('/apps/' + sApp + '/api/counts'),{
+                    method:'POST',credentials:'same-origin',cache:'no-store',signal:oRequest.signal,
+                    headers:{'Content-Type':'application/json',requesttoken:OC.requestToken},
+                    body:JSON.stringify({cursor:sPage,filters:oFilters})
+                });
+                if (!oResponse.ok) throw new Error('Counts HTTP error');
+                const oData = await oResponse.json();
+                if (oRequest.signal.aborted) return;
+                if (!Array.isArray(oData.counts) || oData.counts.length !== 5 ||
+                    !oData.counts.every(nCount=>Number.isSafeInteger(nCount) && nCount>=0) ||
+                    !Number.isSafeInteger(oData.skipped) || oData.skipped<0 ||
+                    typeof oData.next !== 'string' || (oData.next && oData.next === sPage)) throw new Error('Invalid counts');
+                for (let nLevel=0;nLevel<5;nLevel++) aCounts[nLevel] += oData.counts[nLevel];
+                nSkipped += oData.skipped;
+                sPage = oData.next;
+                if (sPage && oData.size > 0) fnEl('counts-status').textContent = fnT('Counting log records…') + ' ' + Math.floor(100*oData.scanned/oData.size) + '%';
+            } while (sPage);
+            aLogCounts = bWholeLog ? aCounts : null;
+            aActiveCounts = aCounts;
+            for (let nLevel=0;nLevel<5;nLevel++) fnEl('count-value-'+nLevel).textContent = aCounts[nLevel].toLocaleString();
+            fnEl('count-value-total').textContent = aCounts.reduce((nSum,nCount)=>nSum+nCount,0).toLocaleString();
+            fnCleanupControls();
+            fnSelectionBalance();
+            fnEl('counts-status').textContent = fnT('Skipped incomplete or unreadable records') + ': ' + nSkipped;
+        } catch {
+            if (!oRequest.signal.aborted) fnEl('counts-status').textContent = fnT('Could not load counts.');
+        } finally {
+            if (oCountRequest === oRequest) oCountRequest = null;
+        }
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Sečte jen úrovně odpovídající aktivnímu filtru a osobní viditelnosti.
+     * Počty pocházejí z dokončeného snímku, nikoli pouze z otevřené stránky.
+     * @returns {number|null} Počet čitelných filtrovaných záznamů, nebo null bez dokončeného snímku.
+     */
+    function fnActiveTotal() {
+        if (!aActiveCounts || !oActive) return null;
+        return aActiveCounts.reduce((nSum,nCount,nLevel)=>nSum+
+            (oActive.levels.includes(nLevel) && (oActive.level === '' || oActive.level === String(nLevel)) ? nCount : 0),0);
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Doplní do informačního řádku živou bilanci zaškrtnutých řádků.
+     * Výběr je pouze na otevřené stránce; jmenovatel aktivního filtru se načítá asynchronně.
+     * @returns {void}
+     */
+    function fnSelectionBalance() {
+        const hBalance = fnEl('selection-balance');
+        hBalance.hidden = !oActive;
+        if (!oActive) {
+            hBalance.textContent = '';
+            return;
+        }
+        const sSelected = oSelected.size.toLocaleString();
+        let sBalance = ' · ' + fnT('Selected on page') + ': ' + sSelected + ' / ' + aRows.length.toLocaleString();
+        if (oSettings.showCounts) {
+            const nTotal = fnActiveTotal();
+            // Při změně živého logu mohou snímky nesouhlasit. Nepředstíráme známý jmenovatel.
+            const sTotal = nTotal !== null && nTotal >= aRows.length ? nTotal.toLocaleString() : '–';
+            sBalance += ' · ' + fnT('Selected out of filtered records') + ': ' + sSelected + ' / ' + sTotal;
+        }
+        if (hBalance.textContent !== sBalance) hBalance.textContent = sBalance;
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Zobrazí aktivní podmínky, které skutečně řídí zobrazená data. @returns {void} */
+    function fnFilterIndicator() {
+        if (!oActive) {
+            fnEl('filter-indicator').textContent = '';
+            fnEl('filter-indicator').title = '';
+            return;
+        }
+        const aLabels = [];
+        if (oActive.level !== '') aLabels.push(fnT(aLevels[Number(oActive.level)]));
+        else if (oActive.levels.length !== 5) aLabels.push(...oActive.levels.map(nLevel=>fnT(aLevels[nLevel])));
+        if (oActive.app) aLabels.push(oActive.app);
+        if (oActive.hc) aLabels.push(fnT('HaCeSOFT only'));
+        if (oActive.query) aLabels.push(fnT('Search'));
+        if (oActive.period !== 'all' && Object.hasOwn(oPeriodLabels,oActive.period)) {
+            aLabels.push(fnT(oPeriodLabels[oActive.period]));
+        } else if (oActive.from || oActive.to) {
+            aLabels.push([oActive.from,oActive.to].filter(Boolean).join(' – '));
+        }
+        const sText = aLabels.length ? fnT('Active filters') + ': ' + aLabels.join(' · ') : fnT('No filters');
+        fnEl('filter-indicator').textContent = sText;
+        fnEl('filter-indicator').title = sText;
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Načte stránku z API. @param {object} oFilters Filtry.
+     * @param {string} sPage Kurzor. @returns {Promise<object>} Stránka.
+     */
+    async function fnFetch(oFilters,sPage) {
+        const oResponse = await fetch(OC.generateUrl('/apps/' + sApp + '/api/logs'), {
+            method:'POST',credentials:'same-origin',cache:'no-store',
+            headers:{'Content-Type':'application/json',requesttoken:OC.requestToken},
+            body:JSON.stringify({filters:oFilters,cursor:sPage})
+        });
+        if (!oResponse.ok) {
+            const oData = await oResponse.json().catch(() => ({}));
+            throw new Error(fnT(oData.error || 'Could not load log.'));
+        }
+        return oResponse.json();
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Zobrazí kontextové akce pouze při označeném záznamu. Mazání je
+     * dostupné výhradně pro stránku s platnými identifikátory záznamů.
+     * @returns {void}
+     */
+    function fnQuickControls() {
+        const bSelected = oSelected.size>0;
+        const bLocked = bBusy || bSaving || !bSelected;
+        fnEl('quick-actions').hidden = !bSelected;
+        fnEl('quick-delete').disabled = bLocked || aRecordIds.length !== aRows.length;
+        fnEl('quick-export').disabled = bLocked;
+        fnEl('quick-invert').disabled = bLocked;
+        const sFormat = fnEl('format').value;
+        fnEl('quick-export').textContent = fnT('Export') + ' (' + sFormat + ')';
+        fnEl('quick-export').title = fnT('Backup / export selected') + ' · ' + sFormat;
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Aktualizuje ovládání podle načítání a výběru. @returns {void} */
+    function fnButtons() {
+        for (const sId of ['apply','refresh','reset','export-all','next','prev','export-selected','copy']) {
+            const hButton = fnEl(sId);
+            if (hButton) hButton.disabled = bBusy || bSaving;
+        }
+        fnEl('next').disabled = bBusy || bSaving || !sNext;
+        fnEl('prev').disabled = bBusy || bSaving || !aHistory.length;
+        fnEl('export-selected').disabled = bBusy || bSaving || !oSelected.size;
+        fnEl('export-all').disabled = bBusy || bSaving || !oActive;
+        fnEl('copy').disabled = bBusy || bSaving || !oSelected.size;
+        fnEl('all').checked = aRows.length > 0 && oSelected.size === aRows.length;
+        fnEl('all').indeterminate = oSelected.size > 0 && oSelected.size < aRows.length;
+        fnEl('all').disabled = bBusy || bSaving || !aRows.length;
+        fnEl('selection').textContent = fnT('Selected records') + ': ' + oSelected.size;
+        fnSelectionBalance();
+        fnQuickControls();
+        for (const hCheck of fnEl('rows').querySelectorAll('input[type=checkbox]')) hCheck.disabled = bBusy || bSaving;
+        for (const hControl of fnEl('panel-display').querySelectorAll('input,button')) hControl.disabled = bBusy || bSaving;
+        fnCleanupControls();
+        for (const sId of ['query','app','level','from','to','hc','format']) fnEl(sId).disabled = bBusy || bSaving;
+        fnCountControls();
+        fnPeriodControls();
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Převádí hodnotu logu na text. @param {*} oValue Hodnota. @returns {string} Text. */
+    function fnText(oValue) {
+        if (oValue === null || oValue === undefined) return '';
+        return typeof oValue === 'string' ? oValue : JSON.stringify(oValue);
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Otevře úplný JSON ve sdíleném dialogu. @param {object} oRecord Záznam. @returns {void} */
+    function fnDetail(oRecord) {
+        const hPre = document.createElement('pre');
+        hPre.className = 'hc-log-json';
+        hPre.textContent = JSON.stringify(oRecord,null,2);
+        oCore.dialogs.open({title:fnT('Details'),content:hPre,size:'large',closeLabel:fnT('Close')});
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Vykreslí bezpečně všechny řádky aktuální stránky. @returns {void} */
+    function fnRender() {
+        const hBody = fnEl('rows');
+        hBody.replaceChildren();
+        aRows.forEach((oRecord,nIndex) => {
+            const hRow = hBody.insertRow();
+            const hCheck = document.createElement('input');
+            hCheck.type = 'checkbox';
+            hCheck.setAttribute('aria-label',fnT('Select record'));
+            hCheck.checked = oSelected.has(nIndex);
+            hCheck.disabled = bBusy || bSaving;
+            hCheck.addEventListener('change',() => {
+                if (hCheck.checked) oSelected.add(nIndex); else oSelected.delete(nIndex);
+                fnButtons();
+            });
+            hRow.insertCell().append(hCheck);
+            hRow.insertCell().textContent = fnText(oRecord.time);
+            const hLevel = document.createElement('span');
+            const nLevel = Number(oRecord.level);
+            fnColorRow(hRow,nLevel);
+            hLevel.className = 'hc-log-level hc-log-level-' + (Number.isInteger(nLevel) && nLevel >= 0 && nLevel <= 4 ? nLevel : 0);
+            hLevel.textContent = aLevels[nLevel] ? fnT(aLevels[nLevel]) : String(nLevel);
+            hRow.insertCell().append(hLevel);
+            hRow.insertCell().textContent = fnText(oRecord.app);
+            hRow.insertCell().textContent = fnText(oRecord.message).slice(0,400);
+            const hDetail = document.createElement('button');
+            hDetail.type = 'button';
+            hDetail.textContent = fnT('Open');
+            hDetail.addEventListener('click',() => fnDetail(oRecord));
+            hRow.insertCell().append(hDetail);
+        });
+        fnButtons();
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Načte stránku a změní historii až po úspěchu.
+     * @param {string} sPage Kurzor. @param {string} sMode Směr.
+     * @param {object|null} oOverride Dříve aplikované filtry pro rychlou změnu úrovně.
+     * @returns {Promise<void>}
+     */
+    async function fnLoad(sPage='',sMode='refresh',oOverride=null) {
+        if (bBusy || bSaving) return;
+        bBusy = true;
+        const oFilters = sMode === 'refresh' ? (oOverride ?? fnFilters()) : oActive;
+        if (sMode === 'refresh') {
+            aRows = []; aRecordIds = []; oSelected.clear(); aHistory = []; sCursor = ''; sNext = ''; oActive = null;
+            fnFilterIndicator();
+            oCountRequest?.abort();
+            aLogCounts = null;
+            aActiveCounts = null;
+            for (let nLevel=0;nLevel<5;nLevel++) fnEl('count-value-'+nLevel).textContent = '–';
+            fnEl('count-value-total').textContent = '–';
+            fnEl('counts-range').textContent = '';
+            fnEl('counts-status').textContent = '';
+            fnRender();
+        }
+        fnEl('empty').hidden = true;
+        fnButtons(); fnStatus(fnT('Loading…'));
+        try {
+            let oData, nScans = 0, nSkipped = 0;
+            // Při řídké shodě může osm MiB logu neobsahovat žádný výsledek.
+            // Postupujeme do starších bloků, ale na jednu akci nejvýše 24 požadavků.
+            do {
+                oData = await fnFetch(oFilters,sPage);
+                nSkipped += oData.skipped;
+                for (const sAppId of oData.apps || []) if (typeof sAppId === 'string') oApps.add(sAppId);
+                nScans++;
+                if (oData.rows.length || !oData.next || nScans >= 24) break;
+                if (oData.next === sPage) throw new Error(fnT('Log changed. Refresh the list.'));
+                sPage = oData.next;
+                fnStatus(fnT('Searching older records…'));
+            } while (true);
+            if (sMode === 'refresh') aHistory = [];
+            if (sMode === 'next') aHistory.push(sCursor);
+            if (sMode === 'prev') aHistory.pop();
+            sCursor = sPage; sNext = oData.next; oActive = oFilters;
+            fnFilterIndicator();
+            if (sMode === 'refresh') fnLoadCounts();
+            for (const oRow of oData.rows) if (typeof oRow.app === 'string') oApps.add(oRow.app);
+            fnEl('apps').replaceChildren(...Array.from(oApps).sort().map(sAppId => {
+                const hOption = document.createElement('option'); hOption.value = sAppId; return hOption;
+            }));
+            aRows = oData.rows; aRecordIds = Array.isArray(oData.recordIds) && oData.recordIds.length === aRows.length ? oData.recordIds : []; oSelected.clear();
+            fnRender();
+            fnEl('empty').hidden = aRows.length !== 0;
+            if (!aRows.length) {
+                fnEl('empty').textContent = fnT(sNext ? 'No matches in scanned portion. Continue with older records.' : (sMode === 'refresh' ? 'No matching records in log.' : 'No more matching records.'));
+            }
+            fnEl('table-wrap').scrollTop = 0;
+            fnStatus(fnT('Records on page') + ': ' + aRows.length + ' · ' + fnT('Log size') + ': ' +
+                (oData.size/1048576).toFixed(2) + ' MB · ' + fnT('Skipped incomplete or unreadable records') + ': ' + nSkipped +
+                (!aRows.length ? ' · ' + fnT(sNext ? 'No matches in scanned portion. Continue with older records.' : (sMode === 'refresh' ? 'No matching records in log.' : 'No more matching records.')) : '') +
+                (sNext ? '' : ' · ' + fnT('End of log')));
+        } catch (oError) {
+            fnStatus(oError.message);
+        } finally { bBusy = false; fnButtons(); }
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Obrátí označení pouze na právě zobrazené stránce. Zachová posun tabulky,
+     * aktualizuje checkboxy i bilanci bez opětovného načtení.
+     * @returns {void}
+     */
+    function fnInvertSelection() {
+        if (bBusy || bSaving || !oSelected.size) return;
+        const aChecks = fnEl('rows').querySelectorAll('input[type=checkbox]');
+        for (let nIndex=0;nIndex<aRows.length;nIndex++) {
+            if (oSelected.has(nIndex)) oSelected.delete(nIndex);
+            else oSelected.add(nIndex);
+            aChecks[nIndex].checked = oSelected.has(nIndex);
+        }
+        fnButtons();
+        if (!oSelected.size) fnEl('all').focus();
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Otevře potvrzení mazání s předvolenými označenými řádky.
+     * Neprovádí samotné mazání, zachová výběr a vyžádá nová potvrzení.
+     * @returns {void}
+     */
+    function fnQuickDelete() {
+        if (bBusy || bSaving || !oSelected.size || aRecordIds.length !== aRows.length) return;
+        fnOpenSettings('cleanup');
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Vrátí vybrané řádky. @returns {object[]} Záznamy v pořadí stránky. */
+    function fnSelection() {
+        return aRows.filter((oRecord,nIndex) => oSelected.has(nIndex));
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Vytvoří CSV buňku s ochranou před tabulkovými vzorci.
+     * @param {*} oValue Hodnota. @returns {string} CSV buňka.
+     */
+    function fnCsvCell(oValue) {
+        let sValue = fnText(oValue);
+        if (/^[\s\uFEFF]*[=+@-]|^[\t\r\n]/.test(sValue)) sValue = "'" + sValue;
+        return '"' + sValue.replaceAll('"','""') + '"';
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Uloží export obsahující i výjimky a trasování. @param {object[]} aRecords Záznamy.
+     * @param {string} sFormat Formát. @returns {void}
+     */
+    function fnDownload(aRecords,sFormat) {
+        let sOutput, sMime;
+        if (sFormat === 'CSV') {
+            sMime = 'text/csv;charset=utf-8';
+            const aKeys = ['time','level','app','user','remoteAddr','reqId','method','url','message','exception','record'];
+            sOutput = '\uFEFF' + aKeys.join(',') + '\r\n' + aRecords.map(oRecord =>
+                aKeys.map(sKey => fnCsvCell(sKey === 'record' ? oRecord : oRecord[sKey])).join(',')).join('\r\n');
+        } else if (sFormat === 'TXT') {
+            sMime = 'text/plain;charset=utf-8';
+            sOutput = aRecords.map(oRecord => fnText(oRecord.time) + ' | ' + fnText(oRecord.app) + '\n' +
+                JSON.stringify(oRecord,null,2)).join('\n\n');
+        } else {
+            sMime = 'application/json;charset=utf-8';
+            sOutput = JSON.stringify(aRecords,null,2);
+        }
+        fnDownloadFile(sOutput,sMime,'nextcloud-log-' + new Date().toISOString().replaceAll(':','-') + '.' + sFormat.toLowerCase());
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Nabídne místní stažení souboru bez přenosu na server.
+     * @param {string} sContent Obsah. @param {string} sMime MIME. @param {string} sName Název souboru.
+     * @returns {void}
+     */
+    function fnDownloadFile(sContent,sMime,sName) {
+        const oBlob = new Blob([sContent],{type:sMime});
+        const sUrl = URL.createObjectURL(oBlob);
+        const hLink = document.createElement('a');
+        hLink.href = sUrl;
+        hLink.download = sName;
+        document.body.append(hLink);
+        hLink.click();
+        hLink.remove();
+        setTimeout(() => URL.revokeObjectURL(sUrl),2000);
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Exportuje pouze označené záznamy v aktuálně zvoleném formátu.
+     * Společná obsluha pro kontextové tlačítko a nastavení; bez změny logu.
+     * @param {boolean} bQuick Rychlý export zachová informační řádek a zobrazí oznámení.
+     * @returns {void}
+     */
+    function fnExportSelected(bQuick=false) {
+        if (bBusy || bSaving || !oSelected.size) return;
+        const aSelection = fnSelection();
+        fnDownload(aSelection,fnEl('format').value);
+        const sStatus = fnT('Exported records') + ': ' + aSelection.length;
+        if (bQuick) {
+            fnEl('export-status').textContent = sStatus;
+            oCore.notifications.success(sStatus);
+        } else fnExportStatus(sStatus);
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Zobrazí průběh exportu také uvnitř nastavení. @param {string} sStatus Stav. @returns {void} */
+    function fnExportStatus(sStatus) {
+        fnEl('export-status').textContent = sStatus;
+        fnStatus(sStatus);
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Exportuje celé aktuální filtrování po stránkách, s pevným stropem a bez neohlášeného ořezu.
+     * @returns {Promise<void>} Stav exportu.
+     */
+    async function fnExportAll() {
+        if (bBusy || bSaving || !oActive) return;
+        bBusy = true; fnButtons();
+        const oFilters = oActive;
+        const sFormat = fnEl('format').value;
+        const aExport = [];
+        let sPage = '', nBytes = 0, nPages = 0, nSkipped = 0;
+        try {
+            do {
+                const oData = await fnFetch(oFilters,sPage);
+                for (const oRecord of oData.rows) {
+                    nBytes += new TextEncoder().encode(JSON.stringify(oRecord)).length;
+                    if (nBytes > 16*1048576 || aExport.length >= 10000) throw new Error(fnT('Export limit reached. Narrow the filters.'));
+                    aExport.push(oRecord);
+                }
+                nSkipped += oData.skipped;
+                if (oData.next && oData.next === sPage) throw new Error(fnT('Log changed. Refresh the list.'));
+                sPage = oData.next;
+                if (++nPages >= 250 && sPage) throw new Error(fnT('Export limit reached. Narrow the filters.'));
+                fnExportStatus(fnT('Exporting') + ': ' + aExport.length);
+            } while (sPage);
+            fnDownload(aExport,sFormat);
+            fnExportStatus(fnT('Exported records') + ': ' + aExport.length + ' · ' +
+                fnT('Skipped incomplete or unreadable records') + ': ' + nSkipped);
+        } catch (oError) { fnExportStatus(oError.message); }
+        finally { bBusy = false; fnButtons(); }
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Vrátí zvolenou skupinu úrovní pro offline čištění. @returns {number[]} Vybrané úrovně. */
+    function fnCleanupLevels() {
+        return aLevels.map((sLevel,nLevel)=>nLevel).filter(nLevel=>fnEl('delete-level-'+nLevel).checked);
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Zruší výslovná potvrzení při změně rozsahu nebo volby zálohy. @returns {void} */
+    function fnClearCleanupConfirmations() {
+        for (const sId of ['cleanup-understand','cleanup-confirm','cleanup-backup-confirm']) fnEl(sId).checked = false;
+        fnEl('cleanup-status').textContent = '';
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Obnoví bezpečný výchozí stav formuláře při každém otevření a zavření nastavení. @returns {void} */
+    function fnResetCleanup() {
+        fnEl('cleanup-selected').checked = true;
+        if (oSelected.size && aRecordIds.length === aRows.length) fnEl('cleanup-records').checked = true;
+        else if (fnHasCleanupFilter()) fnEl('cleanup-filtered').checked = true;
+        fnEl('cleanup-backup').checked = oCleanupPolicy.backup;
+        fnEl('cleanup-no-backup').checked = !oCleanupPolicy.backup;
+        for (let nLevel=0;nLevel<5;nLevel++) fnEl('delete-level-'+nLevel).checked = false;
+        fnClearCleanupConfirmations();
+        fnCleanupControls();
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Ověří, že je aktivní skutečný filtr a nikoli neomezený výběr. @returns {boolean} Platný rozsah. */
+    function fnHasCleanupFilter() {
+        return Boolean(oActive && (oActive.level !== '' || oActive.levels.length !== 5 || oActive.query || oActive.app || oActive.hc || oActive.from || oActive.to || oActive.since !== null));
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Popíše přesné aplikované podmínky, které budou použity pro mazání. @returns {string} Popis. */
+    function fnCleanupFilterSummary() {
+        if (!fnHasCleanupFilter()) return fnT('No filters');
+        const aLabels = [fnEl('filter-indicator').textContent];
+        if (oActive.query) aLabels.push(fnT('Search') + ': ' + oActive.query);
+        if (oActive.since !== null) aLabels.push(new Date(oActive.since * 1000).toLocaleString() + ' – ' + new Date(oActive.until * 1000).toLocaleString());
+        else if (oActive.from || oActive.to) aLabels.push(fnT('From (UTC)') + ': ' + (oActive.from || '–') + ' · ' + fnT('To (UTC)') + ': ' + (oActive.to || '–'));
+        return aLabels.join(' · ');
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Aktualizuje dostupnost všech rozsahů a potvrzení; volby úrovní zobrazí jen pro příslušný rozsah, aniž by měnil výběr. @returns {void} */
+    function fnCleanupControls() {
+        const bLocked = bBusy || bSaving || bPolicyBusy;
+        for (const sId of ['policy-backup','policy-limit','policy-save']) fnEl(sId).disabled = bLocked;
+        const bLevels = fnEl('cleanup-selected').checked;
+        fnEl('cleanup-levels').hidden = !bLevels;
+        const bRecords = fnEl('cleanup-records').checked;
+        const bFiltered = fnEl('cleanup-filtered').checked;
+        const bAll = fnEl('cleanup-all').checked;
+        const aSelected = fnCleanupLevels();
+        const bHasRecords = oSelected.size > 0 && aRecordIds.length === aRows.length;
+        const bHasFilter = fnHasCleanupFilter();
+        fnEl('cleanup-records').disabled = bLocked || !bHasRecords;
+        fnEl('cleanup-filtered').disabled = bLocked || !bHasFilter;
+        for (let nLevel=0;nLevel<5;nLevel++) fnEl('delete-level-'+nLevel).disabled = bLocked || !bLevels;
+        for (const sId of ['cleanup-selected','cleanup-all','cleanup-backup','cleanup-no-backup','cleanup-understand','cleanup-confirm','cleanup-backup-confirm']) fnEl(sId).disabled = bLocked;
+        const bScope = bAll || (bLevels && aSelected.length > 0) || (bRecords && bHasRecords) || (bFiltered && bHasFilter);
+        const bBackup = fnEl('cleanup-backup').checked || fnEl('cleanup-no-backup').checked;
+        const bConfirmed = ['cleanup-understand','cleanup-confirm','cleanup-backup-confirm'].every(sId=>fnEl(sId).checked);
+        fnEl('cleanup-plan').disabled = bLocked || !bScope || !bBackup || !bConfirmed;
+        let nEstimate = null;
+        if (bRecords) nEstimate = oSelected.size;
+        else if (bFiltered) nEstimate = fnActiveTotal();
+        else if (aLogCounts && (bAll || bLevels)) nEstimate = aLogCounts.reduce((nSum,nCount,nLevel)=>nSum+((bAll || aSelected.includes(nLevel)) ? nCount : 0),0);
+        fnEl('cleanup-estimate').textContent = nEstimate === null ? '' : fnT('Readable records in scope (last snapshot)') + ': ' + nEstimate.toLocaleString();
+        fnEl('cleanup-filter-summary').textContent = bFiltered ? fnCleanupFilterSummary() : '';
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Odešle potvrzený rozsah, ověří výsledek a obnoví seznam i počty. @returns {Promise<void>} Stav operace. */
+    async function fnPrepareCleanup() {
+        fnCleanupControls();
+        if (fnEl('cleanup-plan').disabled) return;
+        const sScope = fnEl('cleanup-all').checked ? 'all' : fnEl('cleanup-records').checked ? 'selected' : fnEl('cleanup-filtered').checked ? 'filtered' : 'levels';
+        const oPlan = {
+            scope:sScope,
+            levels:sScope === 'levels' ? fnCleanupLevels() : [],
+            recordIds:sScope === 'selected' ? [...oSelected].map(nIndex=>aRecordIds[nIndex]) : [],
+            filters:sScope === 'filtered' ? {...oActive} : {},
+            backup:fnEl('cleanup-backup').checked ? 'create' : 'decline',
+            confirmed:{understand:true,scope:true,backup:true}
+        };
+        bBusy = true; fnButtons();
+        fnEl('cleanup-status').textContent = fnT('Loading…');
+        try {
+            const oResponse = await fetch(OC.generateUrl('/apps/' + sApp + '/api/cleanup'), {
+                method:'POST',credentials:'same-origin',cache:'no-store',
+                headers:{'Content-Type':'application/json',requesttoken:OC.requestToken},body:JSON.stringify(oPlan)
+            });
+            const oData = await oResponse.json();
+            const sRecovery = oData.recovery ? ' · ' + fnT('Recovery file') + ': ' + oData.recovery + ' · ' + fnT('Snapshot bytes') + ': ' + oData.snapshotBytes : '';
+            if (oData.status === 'interrupted') throw new Error(fnT('Cleanup interrupted. A new log may have been created. Check the recovery file.') + sRecovery);
+            if (!oResponse.ok || oData.status !== 'ok' || !Number.isSafeInteger(oData.removed) || oData.removed < 0) throw new Error(fnT(oData.error || 'Could not clean log.'));
+            fnClearCleanupConfirmations();
+            fnEl('cleanup-status').textContent = fnT('Removed records') + ': ' + oData.removed + (oData.skipped ? ' · ' + fnT('Preserved unreadable records') + ': ' + oData.skipped : '') + (oData.backup ? ' · ' + fnT('Backup') + ': ' + oData.backup : '') + sRecovery + (oData.retentionWarning ? ' · ' + fnT('Backup retention needs review.') : '');
+        } catch (oError) {
+            fnClearCleanupConfirmations();
+            fnEl('cleanup-status').textContent = oError.message;
+        } finally { bBusy = false; fnButtons(); }
+        await fnLoad('', 'refresh', oActive);
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Použije rychlý filtr úrovně; Celkem vrátí všechny povolené úrovně.
+     * Ostatní právě aktivní filtry se nemění.
+     * @param {string} sLevel Úroveň nebo prázdný řetězec.
+     * @returns {void}
+     */
+    function fnQuickFilter(sLevel) {
+        if (bBusy || bSaving) return;
+        if (oActive) {
+            for (const sId of ['query','app','from','to']) fnEl(sId).value = oActive[sId];
+            fnEl('hc').checked = oActive.hc;
+            sPeriod = oActive.period;
+        }
+        fnEl('level').value = sLevel;
+        // Rychlá úroveň nemění již aplikovaný časový interval.
+        const oFilters = oActive ? {...oActive,level:sLevel,levels:fnVisibleLevels()} : null;
+        fnLoad('','refresh',oFilters);
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Volá výhradně interní API s CSRF. @param {string} sPath Koncový bod. @param {string} sMethod Metoda. @param {object|null} oBody Data. @returns {Promise<object>} Výsledek. */
+    async function fnStatsApi(sPath,sMethod='GET',oBody=null) {
+        const oOptions={method:sMethod,credentials:'same-origin',headers:{requesttoken:OC.requestToken,'Content-Type':'application/json'}};
+        if (oBody!==null) oOptions.body=JSON.stringify(oBody);
+        const [sEndpoint,sQuery]=sPath.split('?',2);
+        const oResponse=await fetch(OC.generateUrl('/apps/'+sApp+'/api/'+sEndpoint)+(sQuery?'?'+sQuery:''),oOptions);
+        const oData=await oResponse.json();
+        if (!oResponse.ok) throw new Error(fnT(oData.error || 'Statistics unavailable.'));
+        return oData;
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Načte globální předvolbu bez přepisování již zvolené operace. @returns {Promise<void>} Stav načtení. */
+    async function fnLoadPolicy() {
+        try {
+            const oPolicy=await fnStatsApi('cleanup-policy');
+            if(typeof oPolicy.backup!=='boolean' || !Number.isInteger(oPolicy.limit)) throw new Error('Invalid policy');
+            oCleanupPolicy=oPolicy;
+            fnEl('policy-backup').checked=oCleanupPolicy.backup;
+            fnEl('policy-limit').value=oCleanupPolicy.limit;
+            fnEl('cleanup-backup').checked=oCleanupPolicy.backup;
+            fnEl('cleanup-no-backup').checked=!oCleanupPolicy.backup;
+            fnCleanupControls();
+        } catch { fnEl('policy-status').textContent=fnT('Statistics unavailable.'); }
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Uloží globální nastavení, nikoli osobní předvolbu. @returns {Promise<void>} Stav. */
+    async function fnSavePolicy() {
+        if (bBusy || bSaving || bPolicyBusy) return;
+        const nLimit=Number(fnEl('policy-limit').value);
+        if (!Number.isInteger(nLimit) || nLimit<1 || nLimit>100) {fnEl('policy-status').textContent=fnT('Invalid filter.');return;}
+        bPolicyBusy=true;fnCleanupControls();
+        try {
+            oCleanupPolicy=await fnStatsApi('cleanup-policy','PUT',{backup:fnEl('policy-backup').checked,limit:nLimit});
+            fnEl('cleanup-backup').checked=oCleanupPolicy.backup;
+            fnEl('cleanup-no-backup').checked=!oCleanupPolicy.backup;
+            fnClearCleanupConfirmations();
+            fnEl('policy-status').textContent=fnT('Settings saved.')+(oCleanupPolicy.retentionWarning?' · '+fnT('Backup retention needs review.'):'');
+        } catch (oError) {fnEl('policy-status').textContent=oError.message;}
+        finally {bPolicyBusy=false;fnCleanupControls();}
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Otevře samostatnou kartu historie přes společný Core dialog. @returns {void} */
+    function fnOpenStatistics() {
+        fnMenu(false);
+        const hStats=fnEl('statistics');
+        if (!fnEl('stat-from').value) {
+            const oToday=new Date();
+            const oFrom=new Date(oToday.getTime()-29*86400000);
+            fnEl('stat-from').value=oFrom.toISOString().slice(0,10);
+            fnEl('stat-to').value=oToday.toISOString().slice(0,10);
+        }
+        oCore.dialogs.open({title:fnT('Statistics'),content:hStats,size:'large',closeLabel:fnT('Close'),onClose:()=>fnEl('statistics-host').append(hStats)});
+        fnLoadStatistics(true);
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Vrátí součet úrovní. @param {number[]} aCounts Počty. @returns {number} Celkem. */
+    function fnStatTotal(aCounts) {return aCounts.reduce((nSum,nCount)=>nSum+Number(nCount),0);}
+
+
+    // -------------------------------------------------------------------
+    /** Přeloží známý typ automatické události; název a verzi ponechá. @param {string} sEvent Identifikovaný text. @returns {string} Popisek. */
+    function fnStatEventLabel(sEvent) {
+        if(sEvent.startsWith('Observed version: ')) return fnT('Observed version change:')+' '+sEvent.slice(18);
+        if(sEvent.startsWith('App: ')) return fnT('Application')+': '+sEvent.slice(5);
+        if(sEvent==='Maintenance: enabled') return fnT('Maintenance enabled');
+        if(sEvent==='Maintenance: disabled') return fnT('Maintenance disabled');
+        if(sEvent.endsWith(' (start)')) return fnT('Upgrade started')+' · '+sEvent.slice(0,-8);
+        return sEvent;
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Zobrazí souhrn, denní sloupcový graf a tabulku. Všechen text je vkládán bezpečně. @param {object} oData Historie. @param {string} sFrom První den. @param {string} sTo Poslední den. @returns {void} */
+    function fnRenderStatistics(oData,sFrom,sTo) {
+        const aDays=[];
+        const nFrom=Date.parse(sFrom+'T00:00:00Z'), nTo=Date.parse(sTo+'T00:00:00Z');
+        const sStarted=oData.started?new Date(oData.started*1000).toISOString().slice(0,10):'';
+        for (let nTime=nFrom;nTime<=nTo;nTime+=86400000) {
+            const sDay=new Date(nTime).toISOString().slice(0,10);
+            const oDay=oData.days?.[sDay];
+            const bKnown=Boolean(oDay?.counts?.some(nCount=>nCount>0)) || Boolean(sStarted && sDay>=sStarted && sDay<=new Date().toISOString().slice(0,10));
+            aDays.push({...oDay,day:sDay,counts:oDay?.counts??[0,0,0,0,0],note:oDay?.note??'',events:oDay?.events??[],known:bKnown});
+        }
+        const aTotals=[0,0,0,0,0];
+        for (const oDay of aDays) oDay.counts.forEach((nCount,nLevel)=>aTotals[nLevel]+=Number(nCount));
+        const hTotals=fnEl('stat-totals'); hTotals.replaceChildren();
+        [fnT('Total'),...aLevels.map(sLevel=>fnT(sLevel))].forEach((sLabel,nIndex)=>{
+            const hItem=document.createElement('span');
+            hItem.className='hc-log-stat-total';
+            if(nIndex) hItem.style.borderColor=oSettings['color'+(nIndex-1)];
+            hItem.textContent=sLabel+': '+(nIndex?aTotals[nIndex-1]:fnStatTotal(aTotals)).toLocaleString();
+            hTotals.append(hItem);
+        });
+        const hChart=fnEl('stat-chart'); hChart.replaceChildren();
+        const nMax=Math.max(1,...aDays.map(oDay=>fnStatTotal(oDay.counts)));
+        fnEl('stat-axis-from').textContent=sFrom;
+        fnEl('stat-axis-to').textContent=sTo;
+        fnEl('stat-axis-max').textContent=fnT('Total')+' ↑ '+nMax.toLocaleString();
+        const hBody=fnEl('stat-rows');hBody.replaceChildren();
+        for (const oDay of aDays) {
+            const hColumn=document.createElement('div');hColumn.className='hc-log-stat-column';
+            hColumn.title=oDay.day+' · '+(oDay.known?fnStatTotal(oDay.counts).toLocaleString():'–');
+            if(oDay.known) for(let nLevel=4;nLevel>=0;nLevel--) {
+                const hSegment=document.createElement('div');hSegment.style.height=(oDay.counts[nLevel]/nMax*100)+'%';hSegment.style.background=oSettings['color'+nLevel];hColumn.append(hSegment);
+            }
+            else hColumn.classList.add('hc-log-stat-unknown');
+            hChart.append(hColumn);
+        }
+        for(const oDay of aDays.slice().reverse()) {
+            const hRow=hBody.insertRow();
+            hRow.insertCell().textContent=oDay.day;
+            for(const nCount of [...oDay.counts,fnStatTotal(oDay.counts)]) hRow.insertCell().textContent=oDay.known?Number(nCount).toLocaleString():'–';
+            const hNote=hRow.insertCell();
+            if(oDay.note) {const hText=document.createElement('div');hText.className='hc-log-stat-note';hText.textContent=oDay.note;hNote.append(hText);}
+            for(const sEvent of oDay.events) {const hEvent=document.createElement('div');hEvent.className='hc-log-stat-event';hEvent.textContent=fnT('Detected:')+' '+fnStatEventLabel(sEvent);hNote.append(hEvent);}
+            const hButton=document.createElement('button');hButton.type='button';hButton.textContent=fnT('Edit note');hButton.onclick=()=>fnEditNote(oDay);hNote.append(hButton);
+        }
+        hChart.setAttribute('aria-label',fnT('Daily log counts')+' · '+sFrom+' – '+sTo);
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Importuje novou dávku na vyžádání, historii načte i při nedostupném logu. @param {boolean} bCollect Import. @returns {Promise<void>} Stav. */
+    async function fnLoadStatistics(bCollect) {
+        if(bStatBusy) return;
+        const sFrom=fnEl('stat-from').value,sTo=fnEl('stat-to').value;
+        if(!sFrom || !sTo || sFrom>sTo || Date.parse(sTo)-Date.parse(sFrom)>366*86400000) {fnEl('stat-status').textContent=fnT('Invalid filter.');return;}
+        bStatBusy=true;
+        for(const sId of ['stat-load','stat-collect','stat-note-save','stat-from','stat-to']) fnEl(sId).disabled=true;
+        fnEl('stat-status').textContent=fnT('Loading…');
+        let sWarning='';
+        try {
+            if(bCollect) try {await fnStatsApi('statistics/collect','POST',{});} catch {sWarning=fnT('Statistics unavailable.');}
+            const oData=await fnStatsApi('statistics?'+new URLSearchParams({from:sFrom,to:sTo}));
+            fnRenderStatistics(oData,sFrom,sTo);
+            if(sNoteDay && (sNoteDay<sFrom || sNoteDay>sTo)) fnEl('stat-note-edit').hidden=true;
+            const aStatus=[oData.updated?fnT('Last updated')+': '+new Date(oData.updated*1000).toLocaleString():fnT('No collected history yet.')];
+            if(oData.gap) aStatus.push(fnT('Possible gap: log changed or rotated before collection.')+(oData.gapAt?' '+new Date(oData.gapAt*1000).toLocaleString():''));
+            if(oData.remaining) aStatus.push(fnT('Bytes awaiting collection')+': '+Number(oData.remaining).toLocaleString());
+            if(oData.skipped) aStatus.push(fnT('Skipped records')+': '+Number(oData.skipped).toLocaleString());
+            if(sWarning) aStatus.push(sWarning);
+            fnEl('stat-status').textContent=aStatus.join(' · ');
+        } catch(oError) {fnEl('stat-status').textContent=oError.message;}
+        finally {bStatBusy=false;for(const sId of ['stat-load','stat-collect','stat-note-save','stat-from','stat-to']) fnEl(sId).disabled=false;}
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Otevře editor konkrétního dne. @param {object} oDay Den. @returns {void} */
+    function fnEditNote(oDay) {
+        if(bStatBusy) return;
+        sNoteDay=oDay.day;
+        fnEl('stat-note-day').textContent=sNoteDay;
+        fnEl('stat-note').value=oDay.note;
+        fnEl('stat-note-status').textContent='';
+        fnEl('stat-note-edit').hidden=false;
+        fnEl('stat-note').focus();
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Uloží ruční poznámku, automatické události ponechá beze změny. @returns {Promise<void>} Stav. */
+    async function fnSaveNote() {
+        if(bStatBusy || !sNoteDay) return;
+        bStatBusy=true;fnEl('stat-note-save').disabled=true;
+        try {
+            await fnStatsApi('statistics/note','PUT',{day:sNoteDay,note:fnEl('stat-note').value});
+            fnEl('stat-note-edit').hidden=true;
+        } catch(oError) {fnEl('stat-note-status').textContent=oError.message;return;}
+        finally {bStatBusy=false;fnEl('stat-note-save').disabled=false;}
+        await fnLoadStatistics(false);
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Inicializuje rozhraní a registruje sdílené Core. @returns {Promise<void>} Stav inicializace. */
+    async function fnInit() {
+        try {
+            if (!oCore) throw new Error('Core unavailable');
+            oCore.assertCompatible(hRoot.dataset.coreVersion);
+            if (Number(oCore.apiVersion) !== 1) throw new Error('Core incompatible');
+            oCore.about.register({id:sApp,name:'Hc LogManager',version:hRoot.dataset.version});
+        } catch {
+            fnEl('start').textContent = fnT('Install and enable a compatible HC Shared App Core first.') + ' ' + hRoot.dataset.coreVersion;
+            return;
+        }
+        try {
+            oSettingsClient = oCore.settings.create(OC.generateUrl('/apps/' + sApp + '/api/settings'),sApp);
+            oSettings = fnNormalizeSettings(await oSettingsClient.load());
+        } catch {
+            fnEl('settings-status').textContent = fnT('Could not load settings.');
+        }
+        fnSettingsControls();
+        fnEl('content').hidden=false;
+        fnMenu(false,false);
+        fnEl('menu-toggle').onclick=()=>fnMenu(fnEl('menu').hidden);
+        fnEl('backdrop').onclick=()=>fnMenu(false);
+        fnEl('menu-close').onclick=()=>fnMenu(false);
+        fnEl('settings-open').onclick=()=>fnOpenSettings();
+        fnEl('statistics-open').onclick=fnOpenStatistics;
+        fnEl('stat-load').onclick=()=>fnLoadStatistics(false);
+        fnEl('stat-collect').onclick=()=>fnLoadStatistics(true);
+        fnEl('stat-note-save').onclick=fnSaveNote;
+        fnEl('stat-note-close').onclick=()=>{fnEl('stat-note-edit').hidden=true;};
+        fnEl('policy-save').onclick=fnSavePolicy;
+        await fnLoadPolicy();
+        hRoot.addEventListener('keydown',oEvent=>{
+            if(oEvent.key==='Escape' && !fnEl('menu').hidden) fnMenu(false);
+        });
+        fnEl('save-settings').onclick=()=>fnSaveSettings();
+        fnEl('default-settings').onclick=()=>fnSaveSettings(true);
+        for (const sTab of aSettingsTabs) {
+            fnEl('tab-'+sTab).onclick=()=>fnSelectSettingsTab(sTab);
+            fnEl('tab-'+sTab).addEventListener('keydown',fnSettingsTabKey);
+        }
+        for (const sId of ['cleanup-selected','cleanup-records','cleanup-filtered','cleanup-all','cleanup-backup','cleanup-no-backup',...aLevels.map((sLevel,nLevel)=>'delete-level-'+nLevel)]) {
+            fnEl(sId).addEventListener('change',()=>{
+                fnClearCleanupConfirmations();
+                fnCleanupControls();
+            });
+        }
+        for (const sId of ['cleanup-understand','cleanup-confirm','cleanup-backup-confirm']) {
+            fnEl(sId).addEventListener('change',fnCleanupControls);
+        }
+        fnEl('cleanup-plan').onclick=fnPrepareCleanup;
+        fnResetCleanup();
+        fnEl('refresh').onclick=()=>{fnMenu(false); fnLoad();};
+        fnEl('reset').onclick=()=>{
+            for(const sId of ['query','app','level','from','to']) fnEl(sId).value='';
+            fnEl('hc').checked=false;
+            sPeriod = 'all';
+            fnMenu(false);
+            fnLoad();
+        };
+        for (const sChoice of Object.keys(oPeriodLabels)) fnEl('period-'+sChoice).onclick=()=>fnSelectPeriod(sChoice);
+        for (const sId of ['from','to']) fnEl(sId).addEventListener('input',fnManualPeriod);
+        fnEl('next').onclick=()=>fnLoad(sNext,'next');
+        fnEl('prev').onclick=()=>fnLoad(aHistory[aHistory.length-1],'prev');
+        fnEl('all').onchange=()=>{
+            oSelected.clear();
+            if(fnEl('all').checked) aRows.forEach((oRecord,nIndex)=>oSelected.add(nIndex));
+            fnRender();
+        };
+        fnEl('export-all').onclick=fnExportAll;
+        fnEl('export-selected').onclick=()=>fnExportSelected();
+        fnEl('quick-export').onclick=()=>fnExportSelected(true);
+        fnEl('quick-delete').onclick=fnQuickDelete;
+        fnEl('quick-invert').onclick=fnInvertSelection;
+        fnEl('format').addEventListener('change',fnQuickControls);
+        fnEl('copy').onclick=async()=>{
+            try { await navigator.clipboard.writeText(JSON.stringify(fnSelection(),null,2)); oCore.notifications.success(fnT('Copied')); fnExportStatus(fnT('Copied')); }
+            catch { fnExportStatus(fnT('Could not copy.')); }
+        };
+        for (const sId of ['query','app']) fnEl(sId).addEventListener('keydown',oEvent=>{if(oEvent.key==='Enter'){fnMenu(false); fnLoad();}});
+        for (let nLevel=0;nLevel<5;nLevel++) {
+            fnEl('color-'+nLevel).addEventListener('input',()=>fnPreviewColor(nLevel,true));
+            fnEl('hex-'+nLevel).addEventListener('input',()=>fnPreviewColor(nLevel,false));
+            fnEl('count-'+nLevel).onclick=()=>fnQuickFilter(oActive?.level === String(nLevel) ? '' : String(nLevel));
+        }
+        fnEl('count-total').onclick=()=>fnQuickFilter('');
+        fnLoad();
+    }
+    fnInit();
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fnStartLogManager, {once:true});
+else fnStartLogManager();

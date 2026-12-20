@@ -1,0 +1,26 @@
+name: Source checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Ensure PHP with mbstring
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y php-cli php-mbstring
+          php -r 'exit(PHP_VERSION_ID >= 80300 && extension_loaded("mbstring") ? 0 : 1);'
+      - name: Source validation and unsigned build
+        run: sh build-release.sh
