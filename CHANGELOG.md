@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.20 — 21 December 2026
+- Readable browser-local log timestamps, per-administrator format mask, UTC, original ISO, live preview and unchanged source timestamps in details and exports. Existing preferences remain compatible without a migration.
+
+## 1.0.19 — 21 December 2026
+- Fixed a fatal template localization error in the NTFY percentage increase label that could prevent the application from starting. Added a full-template formatting regression test for all eleven languages. Invalid API responses now report a localized error and HTTP status rather than a JSON parser exception.
+- No database or notification logic changes.
+
+## 1.0.18 — 21 December 2026
+- Opt-in personal NTFY notifications with severity selection, public/private server, topic, encrypted token, test, quiet-time and maximum-wait batching, daily reports and a configurable reference/percentage/minimum alarm. Aggregate counts only, persistent queue and retry.
+- Existing statistics transaction now maintains monotonic counters; no database schema changes. Eleven languages and complete Czech/English documentation.
+
 ## 1.0.17 — 2026-12-20
 - Reorganized the Delete log settings tab into two columns on desktop: scope on the left, per-operation backup and global backup policy on the right, and all three safety confirmations with the delete button below. Level choices are shown only for the corresponding scope. On narrow displays controls remain accessible in one column. No changes to the cleanup API or backup policy.
 - Updated the GitHub-only demonstration image to the consistent three overlapping card style, using the same synthetic totals. No change to its external URL.

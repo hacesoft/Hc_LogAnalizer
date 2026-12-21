@@ -1,5 +1,16 @@
 # Historie změn
 
+## 1.0.20 — 21. 12. 2026
+- Čitelný místní čas záznamů, osobní formátovací maska, UTC, původní ISO, živý náhled a zachování zdrojového času v detailu a exportu. Starší předvolby bez migrace.
+
+## 1.0.19 — 21. 12. 2026
+- Opraven pád vykreslení šablony při překladu popisku procentního nárůstu NTFY. Přidán regresní test formátování celé šablony pro všech 11 jazyků. Neplatné odpovědi API zobrazí lokalizovanou chybu a stav HTTP místo hlášení parseru JSON.
+- Bez změn databáze a logiky notifikací.
+
+## 1.0.18 — 21. 12. 2026
+- Volitelné osobní notifikace NTFY: výběr úrovní, veřejný/vlastní server, kanál, šifrovaný token, test, dávkování s klidem a stropem, denní souhrn a alarm podle ručního základu, procenta a minima. Pouze agregované počty, perzistentní stav a opakování při výpadku.
+- Bez změn DB schématu; stávající transakční kurzor sběru statistik doplněn o monotónní čítače. Lokalizace 11 jazyků a kompletní CZ/EN dokumentace.
+
 ## 1.0.17 — 20. 12. 2026
 - Karta Mazání logu je na desktopu dvousloupcová: vlevo rozsah mazání, vpravo záloha pro operaci a globální politika, dole všechna tři bezpečnostní potvrzení s tlačítkem mazání. Volby úrovní viditelné pouze při příslušném rozsahu. Na úzké obrazovce zůstávají ovládací prvky dostupné v jednom sloupci. Bez změny API mazání a politiky záloh.
 - Externí prezentační obrázek upraven do jednotného stylu tří za sebou řazených karet se stejnými fiktivními součty. Externí URL zůstala stejná.

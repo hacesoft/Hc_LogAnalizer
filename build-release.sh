@@ -5,6 +5,8 @@
 # 2026-12-20 / 1.0.9: regresní test čištění.
 # 2026-12-20 / 1.0.11: regresní test Dashboardu.
 # 2026-12-20 / 1.0.15: kontrola veřejné dokumentace.
+# 2026-12-21 / 1.0.18: regresní test NTFY.
+# 2026-12-21 / 1.0.19: regresní test formátování překladů celé šablony.
 set -eu
 sRoot=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 cd "$sRoot"
@@ -16,6 +18,8 @@ php tests/reader.php
 php tests/cleanup.php
 php tests/dashboard.php
 php tests/statistics.php
+php tests/notifications.php
+php tests/localization.php
 node --check src/js/main.js
 node --check src/js/dashboard.js
 sh -n install.sh

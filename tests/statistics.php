@@ -146,6 +146,7 @@ namespace {
     fnCheck($aHistory['days']['2026-12-19']['counts'] === [0,0,0,2,0],'identical separate rows and repeat safe');
     fnCheck($aHistory['days']['2026-12-20']['events']===['App: text → 9.0.3'],'event persistence');
     fnCheck($aHistory['skipped']===1,'invalid count once');
+    fnCheck($oStats->notificationSnapshot()['counts']===[0,1,0,2,0],'NTFY monotone count initial');
     $oStats->note('2026-12-20','Aktualizace systému');
     file_put_contents($sPath,$sUpdate,FILE_APPEND);
     $oDb->bFailState=true;
@@ -156,6 +157,7 @@ namespace {
     $aHistory=$oStats->history('2026-12-19','2026-12-20');
     fnCheck($aHistory['days']['2026-12-20']['counts'][1]===2,'rollback prevents double count');
     fnCheck($aHistory['days']['2026-12-20']['note']==='Aktualizace systému','note unaffected');
+    fnCheck($oStats->notificationSnapshot()['counts']===[0,2,0,2,0],'NTFY transactional rollback');
     // Simulace přesně připravené výměny s jedním ponechaným záznamem.
     $sTemp=$sDir.'/new.log';$sRecovery=$sDir.'/original.log';
     file_put_contents($sTemp,$sUpdate);
@@ -183,6 +185,7 @@ namespace {
     file_put_contents($sPath,"\n",FILE_APPEND);
     $oStats->locked(fn()=>$oStats->collect($sPath));
     fnCheck($oStats->history('2026-12-19','2026-12-20')['days']['2026-12-19']['counts'][3]===6,'partial line completed');
+    fnCheck($oStats->notificationSnapshot()['counts']===[0,3,0,6,0],'NTFY counts survive cleanup, late recovery and rotation without duplicates');
     // Pozorovaná verze se uloží k okamžiku zjištění, nikoli odhadnutému času instalace.
     $oConfig->sCore='35.0.4.3'; $oConfig->sText='9.0.3';
     $oStats->locked(fn()=>$oStats->collect($sPath));

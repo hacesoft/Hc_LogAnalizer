@@ -30,6 +30,18 @@ V **Nastavení → Zálohování a export** zvolte JSON, TXT nebo CSV a exportuj
 
 V **Nastavení → Zobrazení** nastavte viditelnost úrovní pro osobní prohlížeč a export, barvy voličem či HEX, barvení celých řádků nebo indikátorů a zobrazení počítadel. Jde o osobní předvolby, nikoli konfiguraci protokolování serveru. Poslední záložkou je **O aplikaci**.
 
+**Formát data a času** ve stejné záložce určuje zobrazení sloupce Čas. Výchozí maska `DD.MM.YYYY HH:mm:ss` používá místní čas prohlížeče včetně letního času; lze přepnout na UTC. Zadejte vlastní masku (nejvýše 64 znaků) nebo použijte nabízené příklady a zkontrolujte živou ukázku:
+
+| Maska | Ukázka pro UTC |
+|---|---|
+| `DD.MM.YYYY HH:mm:ss` | 21.12.2026 11:20:01 |
+| `YYYY-MM-DD HH:mm:ss` | 2026-12-21 11:20:01 |
+| `HH:mm:ss` | 11:20:01 |
+| `YYYY-MM-DD HH:mm:ss.SSS Z` | 2026-12-21 11:20:01.123 +00:00 |
+| `ISO` | Původní časový údaj z logu bez převodu |
+
+Tokeny: `YYYY`/ `YY` rok, `MM` měsíc, `DD` den, `HH` hodiny (24h), `mm` minuty, `ss` sekundy, `SSS` milisekundy, `Z` posun pásma. Oddělovače mohou být mezera, tečka, čárka, dvojtečka, pomlčka, podtržítko, lomítko, závorky a T. Nepodporovaná maska se neuloží. Při neplatném nebo nejednoznačném časovém údaji zůstává původní hodnota. Najetím na buňku zobrazíte původní čas; kompletní detail, exporty, filtry, denní statistiky UTC, mazání a časování NTFY nejsou touto předvolbou ovlivněny. Každý správce má vlastní předvolbu; Obnovit výchozí obnoví i masku a pásmo.
+
 Kompaktní widget přidáte jako správce v přizpůsobení Přehledu Nextcloudu výběrem **Hc LogManager**. Zobrazuje cestu k logu, velikost, počty a přeskočené záznamy, tlačítka Obnovit a Otevřít log. Po otevření/obnovení spustí omezené čtecí počítání, nikoli trvalé periodické čtení či mazání. Widget ukazuje současný obsah logu; [historické statistiky](STATISTIKY.md) jsou samostatný databázový přehled.
 
 ## 4. Statistiky a poznámky
@@ -42,7 +54,11 @@ Použijte **Nastavení → Mazání logu** nebo rychlé Smazat. Vyberte jeden ro
 
 Živé čištění je experimentální a může se střetnout s externím zapisovačem. I bez volitelné zálohy smazaných řádků se ponechá původní obnovovací soubor; zkontrolujte výsledek a cestu obnovy. Po přerušené operaci neopakujte požadavek bez rozmyslu. Podrobnosti o retenci, limitech a obnově jsou v [datech a zálohách](03_DATA.md) a [čištění a obnově](../CLEANUP.md). Offline postup vyžaduje zastavení všech zapisovačů.
 
-## 6. Řešení problémů
+## 6. Notifikace NTFY
+
+Nastavení → Notifikace NTFY nabízí vlastní volitelný profil každého správce, test zprávy, dávkování, denní souhrny a alarm. Celý postup, příklady a bezpečnostní omezení jsou v [návodu NTFY](NTFY.md).
+
+## 7. Řešení problémů
 
 - Chybí navigace/widget: přihlaste se jako skutečný správce Nextcloudu; ověřte aktivaci a kompatibilitu aplikace a Core.
 - Log není dostupný: na serveru zkontrolujte nakonfigurovanou cestu, typ protokolování a oprávnění. Adresář nesmí být veřejný.

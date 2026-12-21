@@ -12,7 +12,10 @@
  * 2026-12-20 / 1.0.10: bilance označených záznamů na stránce a v aktivním filtru.
  * 2026-12-20 / 1.0.14: trvalé denní statistiky, poznámky, politika záloh.
  * 2026-12-20 / 1.0.13: kontextové akce nad označenými záznamy.
- * 2026-12-20 / 1.0.17: zobrazení voleb úrovní pouze u příslušného rozsahu mazání. */
+ * 2026-12-20 / 1.0.17: zobrazení voleb úrovní pouze u příslušného rozsahu mazání.
+ * 2026-12-21 / 1.0.18: vlastní karta, ukládání a test NTFY.
+ * 2026-12-21 / 1.0.19: srozumitelná chyba při neplatné JSON odpovědi.
+ * 2026-12-21 / 1.0.20: osobní maska zobrazení času s místním pásmem nebo UTC. */
 // -------------------------------------------------------------------
 /** Spustí aplikaci po načtení DOM. @returns {void} */
 function fnStartLogManager() {
@@ -24,7 +27,7 @@ function fnStartLogManager() {
     const fnT = sText => window.t ? window.t(sApp, sText) : sText;
     const fnEl = sId => document.getElementById('hc-log-' + sId);
     const aLevels = ['Debug','Info','Warning','Error','Fatal'];
-    const oDefaults = Object.freeze({levelsMask:31,colorRows:true,showCounts:true,color0:'#dcefd7',color1:'#d6eaf5',color2:'#fff3d4',color3:'#f4d7d9',color4:'#d9c2e9'});
+    const oDefaults = Object.freeze({levelsMask:31,colorRows:true,showCounts:true,timeFormat:'DD.MM.YYYY HH:mm:ss',timeZone:'local',color0:'#dcefd7',color1:'#d6eaf5',color2:'#fff3d4',color3:'#f4d7d9',color4:'#d9c2e9'});
     let oSettings = {...oDefaults}, oSettingsClient = null, bSaving = false;
     let aRows = [], aRecordIds = [], aHistory = [], sCursor = '', sNext = '', oActive = null, bBusy = false;
     let oCountRequest = null, aLogCounts = null, aActiveCounts = null;
@@ -33,7 +36,8 @@ function fnStartLogManager() {
     let sPeriod = 'all';
     let oCleanupPolicy = {backup:true,limit:5};
     let bStatBusy = false, sNoteDay = '', bPolicyBusy = false;
-    const aSettingsTabs = ['display','export','cleanup','about'];
+    const aSettingsTabs = ['display','export','cleanup','notifications','about'];
+    let oNtfy = null, bNtfyLoaded = false, bNtfyBusy = false, bNtfyDirty = false;
     const oSelected = new Set();
     const oApps = new Set(['PHP','core','cron','index','no app in context','updater']);
 
@@ -158,6 +162,9 @@ function fnStartLogManager() {
         }
         fnEl('color-rows').checked = oSettings.colorRows;
         fnEl('show-counts').checked = oSettings.showCounts;
+        fnEl('time-format').value = oSettings.timeFormat;
+        fnEl('time-zone').value = oSettings.timeZone;
+        fnPreviewTime();
         for (const hOption of fnEl('level').options) {
             hOption.disabled = hOption.value !== '' && !aVisible.includes(Number(hOption.value));
         }
@@ -166,17 +173,101 @@ function fnStartLogManager() {
 
 
     // -------------------------------------------------------------------
-    /** Ověří serverovou odpověď před použitím barev v CSS. @param {object} oValues Hodnoty. @returns {object} Bezpečné předvolby. */
+    /** Ověří serverovou odpověď před použitím barev a formátu času. @param {object} oValues Hodnoty. @returns {object} Bezpečné předvolby. */
     function fnNormalizeSettings(oValues) {
         const oResult = {...oDefaults};
         if (Number.isInteger(oValues?.levelsMask) && oValues.levelsMask >= 1 && oValues.levelsMask <= 31) oResult.levelsMask = oValues.levelsMask;
         if (typeof oValues?.colorRows === 'boolean') oResult.colorRows = oValues.colorRows;
         if (typeof oValues?.showCounts === 'boolean') oResult.showCounts = oValues.showCounts;
+        if (fnValidTimeFormat(oValues?.timeFormat)) oResult.timeFormat = oValues.timeFormat;
+        if (['local','utc'].includes(oValues?.timeZone)) oResult.timeZone = oValues.timeZone;
         for (let nLevel=0;nLevel<5;nLevel++) {
             const sKey = 'color'+nLevel;
             if (typeof oValues?.[sKey] === 'string' && /^#[0-9a-f]{6}$/i.test(oValues[sKey])) oResult[sKey] = oValues[sKey];
         }
         return oResult;
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Ověří masku shodnými pravidly jako server (nejvýše 64 ASCII znaků).
+     * @param {unknown} oMask Maska.
+     * @returns {boolean} Platnost masky.
+     */
+    function fnValidTimeFormat(oMask) {
+        if (typeof oMask !== 'string' || oMask.length > 64 || /[^\x20-\x7e]/.test(oMask)) return false;
+        return oMask === 'ISO' || (/^(?:YYYY|YY|MM|DD|HH|mm|ss|SSS|Z|T|[ .,:_\/()\-])+$/.test(oMask)
+            && /YYYY|YY|MM|DD|HH|mm|ss|SSS|Z/.test(oMask));
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Doplní časovou část nulami zleva.
+     * @param {number} nValue Hodnota.
+     * @param {number} nWidth Počet znaků.
+     * @returns {string} Zarovnaná část.
+     */
+    function fnPadTime(nValue,nWidth=2) {
+        return String(nValue).padStart(nWidth,'0');
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Zformátuje jednoznačný ISO čas záznamu, nikdy nemění zdrojový objekt.
+     * Neplatný čas nebo čas bez zóny zobrazí beze změny.
+     * @param {unknown} oTimestamp Původní čas.
+     * @param {string} sMask Maska.
+     * @param {string} sZone local nebo utc.
+     * @returns {string} Zobrazený čas.
+     */
+    function fnFormatLogTime(oTimestamp,sMask,sZone) {
+        const sRaw = fnText(oTimestamp);
+        if (sMask === 'ISO' || !fnValidTimeFormat(sMask) || typeof oTimestamp !== 'string') return sRaw;
+        const aParts = sRaw.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})$/);
+        if (!aParts || aParts[0] !== sRaw) return sRaw;
+        const [nYear,nMonth,nDay,nHour,nMinute,nSecond] = aParts.slice(1).map(Number);
+        const bLeap = nYear % 4 === 0 && (nYear % 100 !== 0 || nYear % 400 === 0);
+        const aMonthDays = [31,bLeap?29:28,31,30,31,30,31,31,30,31,30,31];
+        if (nMonth < 1 || nMonth > 12 || nDay < 1 || nDay > aMonthDays[nMonth-1] || nHour > 23 || nMinute > 59 || nSecond > 59) return sRaw;
+        const oDate = new Date(sRaw);
+        if (!Number.isFinite(oDate.getTime())) return sRaw;
+        const bUtc = sZone === 'utc';
+        const nOffset = bUtc ? 0 : -oDate.getTimezoneOffset();
+        const nAbsOffset = Math.abs(nOffset);
+        const sOffset = (nOffset < 0 ? '-' : '+') + fnPadTime(Math.floor(nAbsOffset/60)) + ':' + fnPadTime(nAbsOffset%60);
+        const nDisplayYear = bUtc ? oDate.getUTCFullYear() : oDate.getFullYear();
+        const oTokens = {
+            YYYY:fnPadTime(nDisplayYear,4), YY:fnPadTime(nDisplayYear%100),
+            MM:fnPadTime((bUtc ? oDate.getUTCMonth() : oDate.getMonth())+1),
+            DD:fnPadTime(bUtc ? oDate.getUTCDate() : oDate.getDate()),
+            HH:fnPadTime(bUtc ? oDate.getUTCHours() : oDate.getHours()),
+            mm:fnPadTime(bUtc ? oDate.getUTCMinutes() : oDate.getMinutes()),
+            ss:fnPadTime(bUtc ? oDate.getUTCSeconds() : oDate.getSeconds()),
+            SSS:fnPadTime(bUtc ? oDate.getUTCMilliseconds() : oDate.getMilliseconds(),3),
+            Z:sOffset,
+        };
+        return sMask.replace(/YYYY|YY|MM|DD|HH|mm|ss|SSS|Z/g,sToken=>oTokens[sToken]);
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Aktualizuje ukázku a označí neplatnou masku ve formuláři.
+     * @returns {boolean} Zda lze nastavení uložit.
+     */
+    function fnPreviewTime() {
+        const hMask = fnEl('time-format');
+        const hZone = fnEl('time-zone');
+        const bValid = fnValidTimeFormat(hMask.value) && ['local','utc'].includes(hZone.value);
+        hMask.setAttribute('aria-invalid',String(!bValid));
+        hZone.disabled = hMask.value === 'ISO';
+        fnEl('time-preview').textContent = bValid
+            ? fnFormatLogTime('2026-12-21T11:20:01.123+00:00',hMask.value,hZone.value)
+            : fnT('Invalid date and time format.');
+        return bValid;
     }
 
 
@@ -217,6 +308,7 @@ function fnStartLogManager() {
             hTab.tabIndex = bActive ? 0 : -1;
             fnEl('panel-'+sName).hidden = !bActive;
         }
+        if (sTab === 'notifications') fnLoadNotifications();
         if (sTab === 'about' && !oAbout) {
             oAbout = oCore.about.mount(fnEl('about-host'),{app:{id:sApp},heading:false});
         } else if (sTab !== 'about' && oAbout) {
@@ -285,6 +377,13 @@ function fnStartLogManager() {
             oValues.levelsMask = 0;
             oValues.colorRows = fnEl('color-rows').checked;
             oValues.showCounts = fnEl('show-counts').checked;
+            if (!fnPreviewTime()) {
+                fnEl('settings-status').textContent = fnT('Invalid date and time format.');
+                fnEl('time-format').focus();
+                return;
+            }
+            oValues.timeFormat = fnEl('time-format').value;
+            oValues.timeZone = fnEl('time-zone').value;
             for (let nLevel=0;nLevel<5;nLevel++) {
                 if (fnEl('show-'+nLevel).checked) oValues.levelsMask |= (1 << nLevel);
                 if (!fnPreviewColor(nLevel,false)) {
@@ -500,11 +599,11 @@ function fnStartLogManager() {
             headers:{'Content-Type':'application/json',requesttoken:OC.requestToken},
             body:JSON.stringify({filters:oFilters,cursor:sPage})
         });
-        if (!oResponse.ok) {
-            const oData = await oResponse.json().catch(() => ({}));
-            throw new Error(fnT(oData.error || 'Could not load log.'));
+        const oData = await oResponse.json().catch(() => null);
+        if (!oResponse.ok || !oData || !Array.isArray(oData.rows)) {
+            throw new Error(fnT(typeof oData?.error === 'string' ? oData.error : 'Could not load log.') + ' (HTTP ' + oResponse.status + ')');
         }
-        return oResponse.json();
+        return oData;
     }
 
 
@@ -589,7 +688,9 @@ function fnStartLogManager() {
                 fnButtons();
             });
             hRow.insertCell().append(hCheck);
-            hRow.insertCell().textContent = fnText(oRecord.time);
+            const hTime = hRow.insertCell();
+            hTime.textContent = fnFormatLogTime(oRecord.time,oSettings.timeFormat,oSettings.timeZone);
+            hTime.title = fnText(oRecord.time);
             const hLevel = document.createElement('span');
             const nLevel = Number(oRecord.level);
             fnColorRow(hRow,nLevel);
@@ -969,9 +1070,220 @@ function fnStartLogManager() {
         if (oBody!==null) oOptions.body=JSON.stringify(oBody);
         const [sEndpoint,sQuery]=sPath.split('?',2);
         const oResponse=await fetch(OC.generateUrl('/apps/'+sApp+'/api/'+sEndpoint)+(sQuery?'?'+sQuery:''),oOptions);
-        const oData=await oResponse.json();
-        if (!oResponse.ok) throw new Error(fnT(oData.error || 'Statistics unavailable.'));
+        const sFallback = sEndpoint.startsWith('notifications') ? 'Notifications unavailable.' : 'Statistics unavailable.';
+        const oData = await oResponse.json().catch(() => null);
+        if (!oData || typeof oData !== 'object' || Array.isArray(oData)) {
+            throw new Error(fnT(sFallback) + ' (HTTP ' + oResponse.status + ')');
+        }
+        if (!oResponse.ok) throw new Error(fnT(typeof oData.error === 'string' ? oData.error : sFallback) + ' (HTTP ' + oResponse.status + ')');
         return oData;
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Zformátuje stavový čas v pásmu zvoleném správcem.
+     * @param {number} nTime Unix sekundy.
+     * @param {string} sZone IANA pásmo.
+     * @returns {string} Lokální datum/čas nebo pomlčka.
+     */
+    function fnNtfyDate(nTime,sZone) {
+        if (!nTime) return '–';
+        return new Intl.DateTimeFormat(undefined,{dateStyle:'short',timeStyle:'short',timeZone:sZone}).format(new Date(nTime*1000));
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Přepočítá hranici alarmu a viditelnost relevantních ovládacích prvků.
+     * @returns {void}
+     */
+    function fnNtfyControls() {
+        const aSelected = aLevels.filter((sLevel,nLevel)=>fnEl('ntfy-level-'+nLevel).checked);
+        fnEl('ntfy-all').checked = aSelected.length === 5;
+        fnEl('ntfy-all').indeterminate = aSelected.length > 0 && aSelected.length < 5;
+        const bPrivate = fnEl('ntfy-server').value === 'private';
+        const sMode = fnEl('ntfy-mode').value;
+        const bAlarm = fnEl('ntfy-alarm').checked;
+        fnEl('ntfy-private').hidden = !bPrivate;
+        fnEl('ntfy-url').disabled = !bPrivate;
+        fnEl('ntfy-batching').hidden = sMode === 'daily';
+        fnEl('ntfy-schedule').hidden = sMode === 'batch' && !bAlarm;
+        fnEl('ntfy-alarm-options').hidden = !bAlarm;
+        fnEl('ntfy-after-row').hidden = sMode === 'batch';
+        const nBase = Number(fnEl('ntfy-baseline').value);
+        const nIncrease = Number(fnEl('ntfy-increase').value);
+        const nMinimum = Number(fnEl('ntfy-minimum').value);
+        fnEl('ntfy-threshold').textContent = String(nBase === 0 ? nMinimum : Math.max(nMinimum,Math.ceil(nBase*(100+nIncrease)/100)));
+        fnEl('ntfy-fields').disabled = bNtfyBusy;
+        for (const hField of fnEl('ntfy-fields').querySelectorAll('input,select')) {
+            hField.disabled = !bNtfyLoaded || (hField.id === 'hc-log-ntfy-url' && !bPrivate);
+        }
+        fnEl('ntfy-test').disabled = !bNtfyLoaded || bNtfyBusy || bNtfyDirty || !oNtfy?.saved
+            || !oNtfy.settings.topic || (oNtfy.settings.server === 'private' && !oNtfy.settings.url);
+        fnEl('ntfy-save').disabled = !bNtfyLoaded || bNtfyBusy;
+        fnEl('ntfy-refresh').disabled = bNtfyBusy;
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Zobrazí uložený profil bez tokenu a přehled stavu doručování.
+     * @param {object} oData Projekce API.
+     * @returns {void}
+     */
+    function fnNtfyDisplay(oData) {
+        oNtfy = oData;
+        const oValues = oData.settings;
+        const oChecks = {enabled:'enabled',local:'allowLocal',alarm:'alarm',after:'dailyAfterAlarm'};
+        for (const [sId,sKey] of Object.entries(oChecks)) fnEl('ntfy-'+sId).checked = oValues[sKey];
+        const oFields = {server:'server',url:'url',topic:'topic',mode:'mode',quiet:'quietMinutes',max:'maxMinutes',
+            time:'dailyTime',zone:'timezone',baseline:'baseline',increase:'increase',minimum:'minimum'};
+        for (const [sId,sKey] of Object.entries(oFields)) fnEl('ntfy-'+sId).value = oValues[sKey];
+        if (!oData.saved) fnEl('ntfy-zone').value = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+        for (let nLevel=0;nLevel<5;nLevel++) fnEl('ntfy-level-'+nLevel).checked = oValues.levels.includes(nLevel);
+        fnEl('ntfy-token').value = '';
+        fnEl('ntfy-token').placeholder = oData.hasToken ? '••••••••' : '';
+        fnEl('ntfy-remove').checked = false;
+        fnEl('ntfy-remove-row').hidden = !oData.hasToken;
+        fnEl('ntfy-state').hidden = !oValues.enabled;
+        fnEl('ntfy-pending').textContent = String(oData.pending);
+        fnEl('ntfy-pending-row').hidden = oValues.mode === 'daily';
+        fnEl('ntfy-window-row').hidden = oValues.mode === 'batch' && !oValues.alarm;
+        fnEl('ntfy-window').textContent = String(oData.windowCount ?? 0);
+        fnEl('ntfy-last').textContent = fnNtfyDate(oData.lastSent,oValues.timezone);
+        fnEl('ntfy-next-row').hidden = oValues.mode === 'batch' && !oValues.alarm;
+        fnEl('ntfy-next').textContent = fnNtfyDate(oData.nextDaily,oValues.timezone);
+        fnEl('ntfy-retry-row').hidden = !oData.retryAt;
+        fnEl('ntfy-retry').textContent = fnNtfyDate(oData.retryAt,oValues.timezone);
+        fnEl('ntfy-gap').hidden = !oValues.enabled || !oData.gap;
+        const oStatuses = {ready:'Notifications ready.',sent:'Notification accepted by server.',failed:'Notification failed; retry scheduled.',
+            sending:'Notification delivery pending.',collection:'Waiting for statistics collection.'};
+        fnEl('ntfy-status').textContent = oValues.enabled ? fnT(oStatuses[oData.status] || 'Notifications ready.') : fnT('Automatic notifications disabled.');
+        bNtfyDirty = false;
+        bNtfyLoaded = true;
+        fnNtfyControls();
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Načte profil na vyžádání, bez automatického přepsání neuloženého formuláře.
+     * @param {boolean} bForce Výslovné obnovení.
+     * @returns {Promise<void>}
+     */
+    async function fnLoadNotifications(bForce=false) {
+        if (bNtfyBusy || (bNtfyDirty && !bForce)) return;
+        bNtfyBusy = true;
+        fnNtfyControls();
+        try {
+            fnNtfyDisplay(await fnStatsApi('notifications'));
+        } catch (oError) {
+            fnEl('ntfy-status').textContent = oError.message;
+        } finally {
+            bNtfyBusy = false;
+            fnNtfyControls();
+        }
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Označí změněné nastavení a vyžádá uložení před testovacím odesláním.
+     * @returns {void}
+     */
+    function fnNtfyChanged() {
+        if (!bNtfyLoaded || bNtfyBusy) return;
+        bNtfyDirty = true;
+        fnNtfyControls();
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Uloží celý validovaný profil přes interní API, nikoli do prohlížeče.
+     * @returns {Promise<void>}
+     */
+    async function fnSaveNotifications() {
+        if (!bNtfyLoaded || bNtfyBusy) return;
+        const oValues = {
+            enabled:fnEl('ntfy-enabled').checked,server:fnEl('ntfy-server').value,url:fnEl('ntfy-url').value.trim(),
+            topic:fnEl('ntfy-topic').value.trim(),allowLocal:fnEl('ntfy-local').checked,
+            levels:aLevels.map((sLevel,nLevel)=>nLevel).filter(nLevel=>fnEl('ntfy-level-'+nLevel).checked),
+            mode:fnEl('ntfy-mode').value,quietMinutes:Number(fnEl('ntfy-quiet').value),maxMinutes:Number(fnEl('ntfy-max').value),
+            dailyTime:fnEl('ntfy-time').value,timezone:fnEl('ntfy-zone').value.trim(),alarm:fnEl('ntfy-alarm').checked,
+            baseline:Number(fnEl('ntfy-baseline').value),increase:Number(fnEl('ntfy-increase').value),
+            minimum:Number(fnEl('ntfy-minimum').value),dailyAfterAlarm:fnEl('ntfy-after').checked
+        };
+        if (oValues.quietMinutes > oValues.maxMinutes || (oValues.enabled && (!oValues.topic || !oValues.levels.length
+            || (oValues.server === 'private' && !oValues.url)))) {
+            fnEl('ntfy-status').textContent = fnT('Invalid notification settings.');
+            return;
+        }
+        try {
+            new Intl.DateTimeFormat(undefined,{timeZone:oValues.timezone});
+        } catch {
+            fnEl('ntfy-status').textContent = fnT('Invalid notification settings.');
+            return;
+        }
+        bNtfyBusy = true;
+        fnNtfyControls();
+        try {
+            const oData = await fnStatsApi('notifications','PUT',{values:oValues,token:fnEl('ntfy-token').value,
+                removeToken:fnEl('ntfy-remove').checked});
+            fnNtfyDisplay(oData);
+            fnEl('ntfy-status').textContent = fnT('Settings saved.');
+        } catch (oError) {
+            fnEl('ntfy-status').textContent = oError.message;
+        } finally {
+            bNtfyBusy = false;
+            fnNtfyControls();
+        }
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Odešle test výhradně na uložený cíl; nevkládá logová data do requestu.
+     * @returns {Promise<void>}
+     */
+    async function fnTestNotifications() {
+        if (fnEl('ntfy-test').disabled) return;
+        bNtfyBusy = true;
+        fnNtfyControls();
+        try {
+            const oData = await fnStatsApi('notifications/test','POST',{});
+            fnEl('ntfy-status').textContent = fnT(oData.ok?'Test accepted by NTFY server.':'Test failed. Check the server, topic and token.');
+        } catch (oError) {
+            fnEl('ntfy-status').textContent = oError.message;
+        } finally {
+            bNtfyBusy = false;
+            fnNtfyControls();
+        }
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Připojí události formuláře NTFY jednou při inicializaci hlavního rozhraní.
+     * @returns {void}
+     */
+    function fnInitNotifications() {
+        fnEl('ntfy-form').addEventListener('submit',oEvent=>{oEvent.preventDefault();fnSaveNotifications();});
+        fnEl('ntfy-form').addEventListener('input',oEvent=>{if(oEvent.target!==fnEl('ntfy-all')) fnNtfyChanged();});
+        fnEl('ntfy-all').addEventListener('change',()=>{
+            for (let nLevel=0;nLevel<5;nLevel++) fnEl('ntfy-level-'+nLevel).checked = fnEl('ntfy-all').checked;
+            fnNtfyChanged();
+        });
+        fnEl('ntfy-remove').addEventListener('change',()=>{
+            if (fnEl('ntfy-remove').checked) fnEl('ntfy-token').value = '';
+            fnNtfyChanged();
+        });
+        fnEl('ntfy-token').addEventListener('input',()=>{
+            if (fnEl('ntfy-token').value) fnEl('ntfy-remove').checked = false;
+        });
+        fnEl('ntfy-test').onclick = fnTestNotifications;
+        fnEl('ntfy-refresh').onclick = ()=>fnLoadNotifications(true);
     }
 
 
@@ -1175,6 +1487,7 @@ function fnStartLogManager() {
         fnEl('stat-collect').onclick=()=>fnLoadStatistics(true);
         fnEl('stat-note-save').onclick=fnSaveNote;
         fnEl('stat-note-close').onclick=()=>{fnEl('stat-note-edit').hidden=true;};
+        fnInitNotifications();
         fnEl('policy-save').onclick=fnSavePolicy;
         await fnLoadPolicy();
         hRoot.addEventListener('keydown',oEvent=>{
@@ -1182,6 +1495,8 @@ function fnStartLogManager() {
         });
         fnEl('save-settings').onclick=()=>fnSaveSettings();
         fnEl('default-settings').onclick=()=>fnSaveSettings(true);
+        fnEl('time-format').addEventListener('input',fnPreviewTime);
+        fnEl('time-zone').addEventListener('change',fnPreviewTime);
         for (const sTab of aSettingsTabs) {
             fnEl('tab-'+sTab).onclick=()=>fnSelectSettingsTab(sTab);
             fnEl('tab-'+sTab).addEventListener('keydown',fnSettingsTabKey);

@@ -18,8 +18,18 @@ These endpoints drive the LogManager UI, not a separately versioned public integ
 | PUT `/api/cleanup-policy` | `backup` boolean, `limit` integer 1–100; may prune eligible backups |
 | POST `/api/cleanup` | Confirmed experimental destructive operation, see below |
 
+Personal display preferences include optional `timeFormat` (default `DD.MM.YYYY HH:mm:ss`) and `timeZone` (`local` or `utc`, default `local`). Older preferences remain valid without these fields; the format does not modify timestamps in API data. See the [user guide](USER_GUIDE.md) for supported masks.
+
 The history response includes `days` keyed by UTC date, each with `counts` in severity order 0–4, `note`, `events`; state includes `updated`, `started`, `gap`, `gapAt`, `skipped`, `remaining`. Partial scan cursors are opaque and must be passed back unchanged; stale results should be fetched again. The server resolves the log path from its own configuration.
 
 Cleanup accepts `scope` (`levels`, `selected`, `filtered` or `all`), matching `levels`, `recordIds` or `filters`, `backup` (`create` or `decline`), and the three explicit `confirmed` booleans `understand`, `scope`, `backup`. Never manufacture confirmation flags to bypass the UI. Selected entries use server-issued physical IDs; malformed/outdated scopes are rejected. The result can include the recovery path, snapshot bytes and retention warnings. Check recovery status before any repeat operation.
 
 Responses have no-store/private cache control on the data endpoints. Invalid inputs return 400, forbidden access 403, and conflicts/unavailable data can return 409. Nextcloud's own authentication and CSRF middleware may reject requests before the application. This reference is descriptive; code remains authoritative.
+
+## Personal NTFY
+
+- GET `/api/notifications`: own settings and state, token presence only.
+- PUT `/api/notifications`: `values` (complete form), `token` (optional new token), `removeToken` (boolean).
+- POST `/api/notifications/test`: no parameters; test saved destination; `ok` indicates HTTP acceptance.
+
+See [NTFY operation](NTFY.md). UID comes from the authenticated session, never the client.

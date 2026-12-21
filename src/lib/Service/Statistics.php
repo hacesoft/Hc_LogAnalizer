@@ -3,6 +3,7 @@
  * Denní historie nezávislá na obsahu logu; transakční kurzor a bezpečný přechod při čištění.
  * Předpony: a pole, s text, n číslo, b bool, h stream, o objekt, fn funkce.
  * 2026-12-20 / 1.0.14: agregace UTC, poznámky, rozpoznané aktualizace a pozorované změny verzí.
+ * 2026-12-21 / 1.0.18: transakční monotónní čítače pro anonymní notifikace.
  */
 declare(strict_types=1);
 namespace OCA\HcHclogmanager\Service;
@@ -75,7 +76,11 @@ final class Statistics {
     }
 
     // -------------------------------------------------------------------
-    /** Identita souboru z fstat. @param array $aStat Metadata. @return string */
+    /**
+     * Vrátí identitu souboru podle zařízení a inode.
+     * @param array $aStat Metadata funkce fstat.
+     * @return string Identita zařízení a inode.
+     */
     private static function identity(array $aStat): string { return $aStat['dev'].':'.$aStat['ino']; }
 
     // -------------------------------------------------------------------
@@ -130,7 +135,7 @@ final class Statistics {
     private function scan($hFile,array $aStat,array $aCursor,array &$aState): array {
         $nOffset=(int)($aCursor['offset'] ?? 0);
         if ($nOffset>$aStat['size'] || ($nOffset && self::anchor($hFile,$nOffset)!==($aCursor['anchor'] ?? ''))) {
-            $nOffset=0; $aCursor=[]; $aState['gap']=true; $aState['gapAt']=time();
+            $nOffset=0; $aCursor=[]; $aState['gap']=true; $aState['gapAt']=time(); $aState['notificationEpoch']=(int)($aState['notificationEpoch'] ?? 0)+1;
         }
         $sStartAnchor=self::anchor($hFile,$nOffset);
         $nStart=$nOffset;
@@ -164,7 +169,11 @@ final class Statistics {
         foreach ($aChanges as $sDay=>$aChange) {
             $aOld=$this->day($sDay) ?? [];
             $aValues=[];
-            for ($nLevel=0;$nLevel<5;++$nLevel) $aValues['l'.$nLevel]=(int)($aOld['l'.$nLevel] ?? 0)+$aChange['counts'][$nLevel];
+            for ($nLevel=0;$nLevel<5;++$nLevel) {
+                $nCount=$aChange['counts'][$nLevel];
+                $aValues['l'.$nLevel]=(int)($aOld['l'.$nLevel] ?? 0)+$nCount;
+                $aState['notificationCounts'][$nLevel]=(int)($aState['notificationCounts'][$nLevel] ?? 0)+$nCount;
+            }
             $aEvents=json_decode($aOld['events'] ?? '[]',true,16,JSON_THROW_ON_ERROR);
             $aValues['events']=json_encode(array_slice(array_values(array_unique(array_merge($aEvents,array_keys($aChange['events'])))),0,100),JSON_THROW_ON_ERROR);
             $this->writeDay($sDay,$aValues);
@@ -215,10 +224,12 @@ final class Statistics {
             $this->oDb->beginTransaction();
             try {
                 $aState=$this->state();
+                $aState['notificationCounts'] ??= [0,0,0,0,0];
+                $aState['notificationEpoch'] ??= 0;
                 $aCursor=$aState['cursor'] ?? [];
                 $aPending=$aState['pending'] ?? [];
                 if (($aState['path'] ?? hash('sha256',$sPath))!==hash('sha256',$sPath)) {
-                    $aState['gap']=true; $aState['gapAt']=time(); $aCursor=[]; $aPending=[]; $aState['recoveries']=[];
+                    $aState['gap']=true; $aState['gapAt']=time(); $aState['notificationEpoch']=(int)($aState['notificationEpoch'] ?? 0)+1; $aCursor=[]; $aPending=[]; $aState['recoveries']=[];
                 }
                 $sId=self::identity($aStat);
                 // Pozdní zápisy do původních otevřených inode z vlastního čištění.
@@ -231,7 +242,7 @@ final class Statistics {
                     try {
                         $aOld=fstat($hOld);
                         if (!$aOld || self::identity($aOld)!==$aOldCursor['id']) {
-                            $aState['gap']=true; $aState['gapAt']=time(); unset($aState['recoveries'][$sOld]); continue;
+                            $aState['gap']=true; $aState['gapAt']=time(); $aState['notificationEpoch']=(int)($aState['notificationEpoch'] ?? 0)+1; unset($aState['recoveries'][$sOld]); continue;
                         }
                         if (self::identity($aOld)===$sId) { unset($aState['recoveries'][$sOld]); continue; }
                         if ($aOld['size']!==$aOldCursor['offset']) $aState['recoveries'][$sOld]=$this->scan($hOld,$aOld,$aOldCursor,$aState);
@@ -251,11 +262,11 @@ final class Statistics {
                             if ($sOld===($aPending['recovery'] ?? null)) {
                                 // Uchová kurzor i po návratu z čištění, dokud soubor existuje.
                                 $aState['recoveries'][$sOld]=$aOldCursor;
-                            } elseif ($aOldCursor['offset']<$aOld['size']) { $aState['gap']=true; $aState['gapAt']=time(); }
+                            } elseif ($aOldCursor['offset']<$aOld['size']) { $aState['gap']=true; $aState['gapAt']=time(); $aState['notificationEpoch']=(int)($aState['notificationEpoch'] ?? 0)+1; }
                             $bFound=true; break;
                         } finally { fclose($hOld); }
                     }
-                    if (!$bFound) { $aState['gap']=true; $aState['gapAt']=time(); }
+                    if (!$bFound) { $aState['gap']=true; $aState['gapAt']=time(); $aState['notificationEpoch']=(int)($aState['notificationEpoch'] ?? 0)+1; }
                     $aCursor=($aPending['cursor']['id'] ?? '')===$sId ? $aPending['cursor'] : [];
                 }
                 $aState['cursor']=$this->scan($hFile,$aStat,$aCursor,$aState);
@@ -281,6 +292,22 @@ final class Statistics {
         $this->oDb->beginTransaction();
         try { $this->saveState($aState); $this->oDb->commit(); }
         catch (\Throwable $oError) { $this->oDb->rollBack(); throw $oError; }
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Vrátí výhradně agregované čítače ze stejné transakce jako kurzor.
+     * @return array Čítače úrovní, generace mezery, čas a zbývající bajty.
+     */
+    public function notificationSnapshot(): array {
+        $aState = $this->state();
+        return [
+            'counts' => $aState['notificationCounts'] ?? [0, 0, 0, 0, 0],
+            'epoch' => (int)($aState['notificationEpoch'] ?? 0),
+            'updated' => (int)($aState['updated'] ?? 0),
+            'remaining' => (int)($aState['remaining'] ?? 0),
+        ];
     }
 
     // -------------------------------------------------------------------

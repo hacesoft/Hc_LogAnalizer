@@ -18,8 +18,18 @@ Endpointy obsluhují rozhraní LogManageru, nikoli samostatně verzované veřej
 | PUT `/api/cleanup-policy` | Boolean `backup`, celé číslo `limit` 1–100; může odstranit staré způsobilé zálohy |
 | POST `/api/cleanup` | Potvrzená experimentální destruktivní operace, viz níže |
 
+Osobní předvolby zobrazení zahrnují volitelná pole `timeFormat` (výchozí `DD.MM.YYYY HH:mm:ss`) a `timeZone` (`local` nebo `utc`, výchozí `local`). Starší předvolby bez těchto polí zůstávají platné; formát nemění žádný čas v datech API. Podporované masky viz [uživatelská příručka](UZIVATELSKA_PRIRUCKA.md).
+
 Historie vrací `days` podle UTC dat; každý den má `counts` v pořadí úrovní 0–4, `note`, `events`. Stav zahrnuje `updated`, `started`, `gap`, `gapAt`, `skipped`, `remaining`. Kurzor částečného výsledku je neprůhledný; vracejte jej beze změny. Zastaralé výsledky načtěte znovu. Server určuje cestu logu ze své konfigurace.
 
 Čištění přijímá `scope` (`levels`, `selected`, `filtered` nebo `all`), odpovídající `levels`, `recordIds` nebo `filters`, `backup` (`create` nebo `decline`) a tři výslovná boolean potvrzení `confirmed`: `understand`, `scope`, `backup`. Nevytvářejte falešná potvrzení k obcházení rozhraní. Označené řádky používají fyzické identifikátory vydané serverem; neplatný či zastaralý výběr se odmítne. Výsledek může obsahovat cestu obnovy, bajty snímku a varování retence. Před opakováním zkontrolujte stav obnovy.
 
 Datové endpointy používají cache-control no-store/private. Neplatné vstupy vracejí 400, zakázaný přístup 403 a konflikt nebo nedostupná data mohou vrátit 409. Middleware Nextcloudu může požadavek odmítnout dříve. Tato reference je popisná, autoritou zůstává kód.
+
+## Osobní NTFY
+
+- GET `/api/notifications`: vlastní nastavení a stav, pouze příznak uloženého tokenu.
+- PUT `/api/notifications`: `values` (celý formulář), `token` (volitelný nový text), `removeToken` (boolean).
+- POST `/api/notifications/test`: bez parametrů, test uloženého cíle, výsledek `ok` znamená HTTP přijetí.
+
+Viz [mechanismus NTFY](NTFY.md). UID vždy určuje relace, nikoli klient.

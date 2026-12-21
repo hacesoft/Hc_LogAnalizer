@@ -16,6 +16,7 @@ a_pairs = (
     ('02_CORE.md', '02_CORE.md'),
     ('USER_GUIDE.md', 'UZIVATELSKA_PRIRUCKA.md'),
     ('STATISTICS.md', 'STATISTIKY.md'),
+    ('NTFY.md', 'NTFY.md'),
     ('03_DATA.md', '03_DATA.md'),
     ('API.md', 'API.md'),
     ('DEVELOPMENT.md', 'VYVOJ_A_VYDANI.md'),

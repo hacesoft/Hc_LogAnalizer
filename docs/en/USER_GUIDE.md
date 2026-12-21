@@ -30,6 +30,18 @@ In **Settings → Backup and export**, choose JSON, TXT or CSV and export the ma
 
 In **Settings → Display**, enable/disable levels for the personal viewer and exports, set custom colors via picker or HEX, decide between colored rows and indicators, and toggle severity counts. These settings are personal, not server logging configuration. The last tab is **About**.
 
+**Date and time format** in the same tab controls the Time column. The default `DD.MM.YYYY HH:mm:ss` uses browser-local time including daylight saving; UTC is also selectable. Enter a custom mask (up to 64 characters) or choose a suggested example and check the live preview:
+
+| Mask | UTC example |
+|---|---|
+| `DD.MM.YYYY HH:mm:ss` | 21.12.2026 11:20:01 |
+| `YYYY-MM-DD HH:mm:ss` | 2026-12-21 11:20:01 |
+| `HH:mm:ss` | 11:20:01 |
+| `YYYY-MM-DD HH:mm:ss.SSS Z` | 2026-12-21 11:20:01.123 +00:00 |
+| `ISO` | Original log timestamp without conversion |
+
+Tokens: `YYYY`/ `YY` year, `MM` month, `DD` day, `HH` hours (24h), `mm` minutes, `ss` seconds, `SSS` milliseconds, `Z` offset. Separators may be spaces, dots, commas, colons, hyphens, underscores, slashes, parentheses and T. Invalid masks cannot be saved. Invalid or ambiguous timestamps retain their original value. Hover over the cell to see the original timestamp. Record details, exports, filters, UTC daily statistics, cleanup and NTFY scheduling are unaffected. Each administrator has a separate preference; Restore defaults resets the mask and zone too.
+
 For the compact Dashboard widget, use the Nextcloud Dashboard customization menu and add **Hc LogManager** as administrator. It displays the configured path, file size, counts and skipped records, with Refresh and Open log buttons. It performs a bounded read-only count when opened/refreshed, not ongoing periodic scans or deletion. The widget shows current log contents; [historical statistics](STATISTICS.md) are a separate database-backed view.
 
 ## 4. Statistics and notes
@@ -53,3 +65,7 @@ Cleaning is experimental and can race external writers. An original recovery fil
 [Installation](01_INSTALLATION.md) · [Data and backups](03_DATA.md)
 
 On desktop, the Delete log tab groups the scope and backup settings side by side, with the three required confirmations and Delete button below. Level checkboxes appear only when that scope is selected; on narrow displays the groups stack vertically.
+
+## NTFY notifications
+
+Settings → NTFY notifications provides opt-in personal administrator profiles, testing, batching, daily summaries and volume alarms. See the [complete NTFY guide](NTFY.md).

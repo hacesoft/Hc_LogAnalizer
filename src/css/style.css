@@ -5,7 +5,8 @@
  * 2026-12-18 / 1.0.3: výsuvné ouško, samostatné nastavení a počítadla.
  * 2026-12-18 / 1.0.4: centrované kompaktní filtry a záložky nastavení.
  * 2026-12-18 / 1.0.5: kompaktní časové předvolby.
- * 2026-12-20 / 1.0.13: kontextové akce na levé straně přehledu. */
+ * 2026-12-20 / 1.0.13: kontextové akce na levé straně přehledu.
+ * 2026-12-21 / 1.0.20: kompaktní nastavení formátu času a náhled. */
 #hc-logmanager{position:relative;width:100%;max-width:none;min-width:0;margin:0;padding:0;min-height:0;height:var(--hc-shared-app-core-available-height,calc(100dvh - var(--hc-shared-app-core-top-offset,50px)));max-height:none;overflow:hidden;color:var(--color-main-text);--hc-log-menu-width:min(320px,calc(100% - 44px))}
 #hc-logmanager [hidden]{display:none!important}
 #hc-logmanager .hc-log-header{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:12px;padding:8px 14px;min-height:56px;border-bottom:1px solid var(--color-border)}
@@ -110,6 +111,14 @@
 .hc-log-settings-card input[aria-invalid="true"]{border-color:var(--color-error,#c00)}
 .hc-log-color-preview{flex:1;min-width:0;padding:7px 8px;border-radius:6px;font-weight:650;overflow-wrap:anywhere}
 .hc-log-settings-actions{display:flex;flex-wrap:wrap;gap:6px}
+.hc-log-time-settings{display:grid;gap:8px}
+.hc-log-time-fields{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:10px}
+.hc-log-time-fields label{display:grid;gap:4px;min-width:0}
+.hc-log-time-fields select{width:100%;min-width:0;margin:0}
+.hc-log-time-preview{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px}
+.hc-log-time-preview output{font-weight:650;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;min-width:0}
+.hc-log-time-settings .hc-log-muted{margin:0;line-height:1.45}
+@container(max-width:480px){.hc-log-time-fields{grid-template-columns:minmax(0,1fr)}}
 @container(max-width:600px){
     .hc-log-header h2{font-size:18px}
     #hc-logmanager .hc-log-count{font-size:12px;padding:4px 8px;min-height:34px}
@@ -169,3 +178,21 @@
 @media(pointer:coarse){
     #hc-log-panel-cleanup .hc-log-checkbox,#hc-log-panel-cleanup .hc-log-cleanup-levels .hc-log-checkbox,#hc-log-panel-cleanup .hc-log-policy-controls button,#hc-log-panel-cleanup .hc-log-danger{min-height:44px}
 }
+
+/* 2026-12-21 / 1.0.18: osobní nastavení a stav NTFY; bez změn původních karet. */
+.hc-log-settings-panel .hc-log-ntfy-fields{border:0;padding:0;display:grid;gap:10px}
+.hc-log-ntfy-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.hc-log-ntfy-grid fieldset{display:flex;flex-direction:column;gap:7px;min-width:0}
+.hc-log-ntfy-grid label:not(.hc-log-checkbox){display:flex;flex-direction:column;gap:4px;min-width:0}
+.hc-log-ntfy-grid input:not([type=checkbox]),.hc-log-ntfy-grid select{width:100%;min-width:0;max-width:100%;box-sizing:border-box;margin:0}
+.hc-log-ntfy-grid .hc-log-checkbox{min-height:28px}
+.hc-log-ntfy-grid p{margin:4px 0}
+.hc-log-ntfy-grid .hc-log-ntfy-alarm{grid-column:1/-1}
+.hc-log-ntfy-alarm-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:end}
+.hc-log-ntfy-threshold,.hc-log-ntfy-wide{grid-column:1/-1}
+.hc-log-ntfy-threshold strong{font-size:1.15em;color:var(--color-primary-element)}
+.hc-log-ntfy-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.hc-log-ntfy-state{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.hc-log-ntfy-state>div{border:1px solid var(--color-border);border-radius:8px;padding:8px;display:grid;gap:3px;overflow-wrap:anywhere}
+.hc-log-ntfy-state span{font-size:12px;color:var(--color-text-maxcontrast)}
+@container(max-width:580px){.hc-log-ntfy-grid,.hc-log-ntfy-alarm-options{grid-template-columns:minmax(0,1fr)}}

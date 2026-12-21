@@ -3,7 +3,8 @@
  * 2026-12-18 / 1.0.2: vícenásobné úrovně, starší bloky a validace předvoleb.
  * 2026-12-18 / 1.0.3: počty a nadlimitní řádky.
  * 2026-12-18 / 1.0.5: přesné časové hranice a validace intervalů. 
- * 2026-12-18 / 1.0.6: počty podle filtrů a rozšířené časové předvolby. */
+ * 2026-12-18 / 1.0.6: počty podle filtrů a rozšířené časové předvolby.
+ * 2026-12-21 / 1.0.20: validace formátu času a kompatibilita starších předvoleb. */
 declare(strict_types=1);
 require __DIR__ . '/../src/lib/Service/LogReader.php';
 use OCA\HcHclogmanager\Service\LogReader;
@@ -51,6 +52,28 @@ try {
     $aSettings['color3'] = '#AABBCC';
     fnCheck(DisplaySettings::validate($aSettings)['color3'] === '#aabbcc','valid color normalized');
     fnCheck(DisplaySettings::decode('invalid') === DisplaySettings::DEFAULTS,'invalid stored values fallback');
+    $aLegacy = DisplaySettings::DEFAULTS;
+    $aLegacy['color1'] = '#123456';
+    unset($aLegacy['timeFormat'], $aLegacy['timeZone']);
+    $aMigrated = DisplaySettings::decode(json_encode($aLegacy));
+    fnCheck($aMigrated['color1'] === '#123456' && $aMigrated['timeFormat'] === 'DD.MM.YYYY HH:mm:ss' && $aMigrated['timeZone'] === 'local','legacy display preferences preserved');
+    foreach (['ISO','HH:mm:ss','DD.MM.YYYY HH:mm:ss','YYYY-MM-DDTHH:mm:ss.SSS Z','YY/MM/DD (HH:mm)'] as $sMask) {
+        $aTimeSettings = array_replace($aMigrated, ['timeFormat'=>$sMask,'timeZone'=>'utc']);
+        fnCheck(DisplaySettings::validate($aTimeSettings) === $aTimeSettings,'valid time mask and zone');
+    }
+    foreach (['',' ','.-T','YYYY-MM-dd','<script>',"YYYY\n",true,str_repeat('YYYY',17)] as $oMask) {
+        try {
+            DisplaySettings::validate(array_replace($aMigrated,['timeFormat'=>$oMask]));
+            fnCheck(false,'invalid time mask accepted');
+        } catch (InvalidArgumentException $oError) {}
+    }
+    foreach (['Europe/Prague','other',null,true] as $oZone) {
+        try {
+            DisplaySettings::validate(array_replace($aMigrated,['timeZone'=>$oZone]));
+            fnCheck(false,'invalid time zone accepted');
+        } catch (InvalidArgumentException $oError) {}
+    }
+    echo "PASS: display time masks, zone validation and upgrade defaults\n";
     try {
         $aSettings['levelsMask'] = 0;
         DisplaySettings::validate($aSettings);

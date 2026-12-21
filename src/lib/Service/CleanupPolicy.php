@@ -2,6 +2,7 @@
 /** Globální volby správce a omezená rotace výhradně spravovaných záloh.
  * Předpony: o objekt, a pole, s text, n číslo, b bool.
  * 2026-12-20 / 1.0.14: výchozí politika a retence.
+ * 2026-12-21 / 1.0.18: doplnění dokumentace konstruktoru.
  */
 declare(strict_types=1);
 namespace OCA\HcHclogmanager\Service;
@@ -12,7 +13,10 @@ final class CleanupPolicy {
     private const APP='hc_hclogmanager';
 
     // -------------------------------------------------------------------
-    /** @param IConfig $oConfig Konfigurace. */
+    /**
+     * Inicializuje službu politiky záloh bez zápisu konfigurace.
+     * @param IConfig $oConfig Konfigurace serveru.
+     */
     public function __construct(private IConfig $oConfig) {}
 
     // -------------------------------------------------------------------

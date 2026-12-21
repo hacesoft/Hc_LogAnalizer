@@ -1,5 +1,5 @@
 <?php
-/** Stránka správce. Předpony: o objekt, s řetězec, a pole. 2026-12-18 / 1.0.0: první verze. */
+/** Stránka správce. Předpony: o objekt, s řetězec, a pole. 2026-12-18 / 1.0.0: první verze. 2026-12-21 / 1.0.18: upřesnění dokumentace. */
 declare(strict_types=1);
 namespace OCA\HcHclogmanager\Controller;
 
@@ -29,6 +29,7 @@ final class PageController extends Controller {
     // -------------------------------------------------------------------
     /**
      * Vrátí pouze administrátorskou stránku (výchozí kontrola Nextcloudu).
+     * Nemění data; vyžaduje relaci skutečného správce.
      * @return TemplateResponse|DataResponse Šablona nebo odmítnutí přístupu.
      */
     #[NoCSRFRequired]
