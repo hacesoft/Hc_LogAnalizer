@@ -22,6 +22,8 @@ Personal display preferences include optional `timeFormat` (default `DD.MM.YYYY 
 
 The history response includes `days` keyed by UTC date, each with `counts` in severity order 0–4, `note`, `events`; state includes `updated`, `started`, `gap`, `gapAt`, `skipped`, `remaining`. Partial scan cursors are opaque and must be passed back unchanged; stale results should be fetched again. The server resolves the log path from its own configuration.
 
+`filters.level` also accepts `errors` for severities 3 and 4 (intersected with the `levels` array). `filters.hc` and specific `hc_…` IDs in `filters.app` also match structured related apps. The `/api/logs` response includes a parallel `relatedApps` array of ID lists per row; `rows` preserve the original records. Counters respect other filters but count all severities individually. Filtered cleanup uses the same matching rules.
+
 Cleanup accepts `scope` (`levels`, `selected`, `filtered` or `all`), matching `levels`, `recordIds` or `filters`, `backup` (`create` or `decline`), and the three explicit `confirmed` booleans `understand`, `scope`, `backup`. Never manufacture confirmation flags to bypass the UI. Selected entries use server-issued physical IDs; malformed/outdated scopes are rejected. The result can include the recovery path, snapshot bytes and retention warnings. Check recovery status before any repeat operation.
 
 Responses have no-store/private cache control on the data endpoints. Invalid inputs return 400, forbidden access 403, and conflicts/unavailable data can return 409. Nextcloud's own authentication and CSRF middleware may reject requests before the application. This reference is descriptive; code remains authoritative.

@@ -22,6 +22,8 @@ Osobní předvolby zobrazení zahrnují volitelná pole `timeFormat` (výchozí 
 
 Historie vrací `days` podle UTC dat; každý den má `counts` v pořadí úrovní 0–4, `note`, `events`. Stav zahrnuje `updated`, `started`, `gap`, `gapAt`, `skipped`, `remaining`. Kurzor částečného výsledku je neprůhledný; vracejte jej beze změny. Zastaralé výsledky načtěte znovu. Server určuje cestu logu ze své konfigurace.
 
+`filters.level` přijímá také hodnotu `errors` pro úrovně 3 a 4 (v průniku s polem `levels`). `filters.hc` a konkrétní ID `hc_…` v `filters.app` vyhodnocují i strukturované související aplikace. Odpověď `/api/logs` obsahuje paralelní pole `relatedApps` se seznamem ID pro každý řádek; `rows` zachovává původní záznamy. Počítadla respektují ostatní filtry, ale počítají všechny úrovně samostatně. Stejné vyhodnocování platí pro filtrované čištění.
+
 Čištění přijímá `scope` (`levels`, `selected`, `filtered` nebo `all`), odpovídající `levels`, `recordIds` nebo `filters`, `backup` (`create` nebo `decline`) a tři výslovná boolean potvrzení `confirmed`: `understand`, `scope`, `backup`. Nevytvářejte falešná potvrzení k obcházení rozhraní. Označené řádky používají fyzické identifikátory vydané serverem; neplatný či zastaralý výběr se odmítne. Výsledek může obsahovat cestu obnovy, bajty snímku a varování retence. Před opakováním zkontrolujte stav obnovy.
 
 Datové endpointy používají cache-control no-store/private. Neplatné vstupy vracejí 400, zakázaný přístup 403 a konflikt nebo nedostupná data mohou vrátit 409. Middleware Nextcloudu může požadavek odmítnout dříve. Tato reference je popisná, autoritou zůstává kód.

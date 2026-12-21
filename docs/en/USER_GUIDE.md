@@ -7,6 +7,8 @@
 Open Hc LogManager from the Nextcloud administrator navigation. The list shows newest records first. Open the retractable left drawer using its blue side handle.
 
 - Filter by severity, application ID, search text, HaCeSOFT apps and time.
+- **HaCeSOFT only** matches IDs starting with `hc_` in the logged app field, application request path, and structured exception source files, including stack frames and previous exceptions. Filtering by a specific HaCeSOFT ID uses the same association. For example, an error logged under `index` is included when its structured exception references that app. The original ID remains visible, with related IDs shown below it. An association is not proof of sole responsibility. Mere mentions in message text, arguments or URL parameters do not qualify. Records without such evidence cannot be automatically attributed.
+- **Errors and critical records** selects severities 3 and 4 together, even if a personal display preference hides one of them. Preferences remain unchanged. Other filters still apply, including for filtered exports and cleanup.
 - Quick time options include today, yesterday, the last hour, 2 hours, 24 hours, 7 days, 30 days and all time. Today/yesterday follow the browser's local day; manual dates use UTC. Pagination and export retain the applied timestamp interval until an explicit refresh.
 - The colored severity buttons show counts in the applied range with the other filters respected. Select a severity to apply it or Total for all enabled levels.
 - The information line reports the current page size, log size, skipped incomplete/unreadable records and selected counts for the page and filtered set. Filtered totals may be unavailable until scanning finishes.
@@ -42,7 +44,7 @@ In **Settings → Display**, enable/disable levels for the personal viewer and e
 
 Tokens: `YYYY`/`YY` year, `MM` month, `DD` day, `HH` hours (24h), `mm` minutes, `ss` seconds, `SSS` milliseconds, `Z` offset. Separators may be spaces, dots, commas, colons, hyphens, underscores, slashes, parentheses and T. Invalid masks cannot be saved. Invalid or ambiguous timestamps retain their original value. Hover over the cell to see the original timestamp. Record details, exports, filters, UTC daily statistics, cleanup and NTFY scheduling are unaffected. Each administrator has a separate preference; Restore defaults resets the mask and zone too.
 
-For the compact Dashboard widget, use the Nextcloud Dashboard customization menu and add **Hc LogManager** as administrator. It displays the configured path, file size, counts and skipped records, with Refresh and Open log buttons. It performs a bounded read-only count when opened/refreshed, not ongoing periodic scans or deletion. The widget shows current log contents; [historical statistics](STATISTICS.md) are a separate database-backed view.
+For the compact Dashboard widget, use the Nextcloud Dashboard customization menu and add **Hc LogManager** as administrator. It displays the configured path, file size, counts and skipped records, with Refresh and Open log buttons. It performs a bounded read-only count when opened/refreshed, not ongoing periodic scans or deletion. Select **Errors and critical records** to open the app in a new browser tab filtered to those two levels across the available log. The widget shows current log contents; [historical statistics](STATISTICS.md) are a separate database-backed view.
 
 ## 4. Statistics and notes
 

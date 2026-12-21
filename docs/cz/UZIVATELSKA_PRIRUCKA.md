@@ -7,6 +7,8 @@
 Otevřete Hc LogManager z navigace správce. Seznam je seřazený od nejnovějších záznamů. Modrým bočním ouškem otevřete levé výsuvné menu.
 
 - Filtrujte podle závažnosti, ID aplikace, hledaného textu, aplikací HaCeSOFT a času.
+- **Pouze HaCeSOFT** vyhledá ID začínající `hc_` nejen v poli aplikace, ale i v aplikační cestě požadavku a zdrojových souborech strukturované výjimky včetně trasování a předchozí výjimky. Při výběru konkrétního ID HaCeSOFT se používá stejná vazba. Například chyba evidovaná pod `index` se zobrazí, pokud její výjimka odkazuje na příslušnou aplikaci. V tabulce zůstane původní ID a pod ním se zobrazí související ID. Jde o souvislost, nikoli důkaz výhradní příčiny. Pouhá zmínka ve zprávě, argumentech nebo parametru URL nestačí. Pokud záznam neobsahuje žádný takový údaj, nelze ho automaticky přiřadit.
+- Volba **Chyby a kritické** zobrazí úrovně 3 a 4 současně, i pokud je některá z nich v osobních předvolbách skrytá. Předvolby se nemění. Volba se kombinuje s ostatními filtry; platí i pro filtrovaný export a mazání.
 - Rychlé volby: dnes, včera, poslední hodina, 2 hodiny, 24 hodin, 7 dní, 30 dní a vše. Dnes/včera používá místní den prohlížeče; ruční data jsou UTC. Stránkování a export zachovávají aplikovaný časový interval až do dalšího obnovení.
 - Barevná počítadla úrovní zobrazují počty v aplikovaném rozsahu při respektování ostatních filtrů. Klikněte na úroveň, nebo na Celkem pro všechny povolené úrovně.
 - Informační řádek uvádí počet záznamů na stránce, velikost logu, přeskočené neúplné/nečitelné záznamy a bilanci výběru na stránce a z filtrovaných. Filtrované součty nemusejí být dostupné do dokončení čtení.
@@ -42,7 +44,7 @@ V **Nastavení → Zobrazení** nastavte viditelnost úrovní pro osobní prohl�
 
 Tokeny: `YYYY`/`YY` rok, `MM` měsíc, `DD` den, `HH` hodiny (24h), `mm` minuty, `ss` sekundy, `SSS` milisekundy, `Z` posun pásma. Oddělovače mohou být mezera, tečka, čárka, dvojtečka, pomlčka, podtržítko, lomítko, závorky a T. Nepodporovaná maska se neuloží. Při neplatném nebo nejednoznačném časovém údaji zůstává původní hodnota. Najetím na buňku zobrazíte původní čas; kompletní detail, exporty, filtry, denní statistiky UTC, mazání a časování NTFY nejsou touto předvolbou ovlivněny. Každý správce má vlastní předvolbu; Obnovit výchozí obnoví i masku a pásmo.
 
-Kompaktní widget přidáte jako správce v přizpůsobení Přehledu Nextcloudu výběrem **Hc LogManager**. Zobrazuje cestu k logu, velikost, počty a přeskočené záznamy, tlačítka Obnovit a Otevřít log. Po otevření/obnovení spustí omezené čtecí počítání, nikoli trvalé periodické čtení či mazání. Widget ukazuje současný obsah logu; [historické statistiky](STATISTIKY.md) jsou samostatný databázový přehled.
+Kompaktní widget přidáte jako správce v přizpůsobení Přehledu Nextcloudu výběrem **Hc LogManager**. Zobrazuje cestu k logu, velikost, počty a přeskočené záznamy, tlačítka Obnovit a Otevřít log. Po otevření/obnovení spustí omezené čtecí počítání, nikoli trvalé periodické čtení či mazání. Kliknutím na kartu **Chyby a kritické** otevřete aplikaci v nové kartě prohlížeče s oběma úrovněmi za celý dostupný log. Widget ukazuje současný obsah logu; [historické statistiky](STATISTIKY.md) jsou samostatný databázový přehled.
 
 ## 4. Statistiky a poznámky
 

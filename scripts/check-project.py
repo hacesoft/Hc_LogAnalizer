@@ -1,4 +1,4 @@
-"""Ověření identity, katalogů a statických souborů. Předpony o objekt, s text, a kolekce. 2026-12-18 / 1.0.0: první kontrola. 2026-12-18 / 1.0.1: nová verze. 2026-12-18 / 1.0.2: předvolby a menu. 2026-12-18 / 1.0.3: počty úrovní. 2026-12-18 / 1.0.4: záložky nastavení a plán čištění. 2026-12-18 / 1.0.6: časové filtry. 2026-12-20 / 1.0.9: ověření nové verze. 2026-12-20 / 1.0.10: kontrola verze a lokalizace bilance. 2026-12-20 / 1.0.11: Dashboard assety a překlady. 2026-12-20 / 1.0.12: kontrola nové verze. 2026-12-20 / 1.0.13: kontrola nové verze. 2026-12-20 / 1.0.14: kontrola nové verze. 2026-12-20 / 1.0.15: metadata, veřejná dokumentace a vydávací kontrola. 2026-12-20 / 1.0.16: externí ukázka. 2026-12-20 / 1.0.17: kompaktní mazání. 2026-12-21 / 1.0.19: kontrola nové verze. 2026-12-21 / 1.0.20: kontrola nové verze."""
+"""Ověření identity, katalogů a statických souborů. Předpony o objekt, s text, a kolekce. 2026-12-18 / 1.0.0: první kontrola. 2026-12-18 / 1.0.1: nová verze. 2026-12-18 / 1.0.2: předvolby a menu. 2026-12-18 / 1.0.3: počty úrovní. 2026-12-18 / 1.0.4: záložky nastavení a plán čištění. 2026-12-18 / 1.0.6: časové filtry. 2026-12-20 / 1.0.9: ověření nové verze. 2026-12-20 / 1.0.10: kontrola verze a lokalizace bilance. 2026-12-20 / 1.0.11: Dashboard assety a překlady. 2026-12-20 / 1.0.12: kontrola nové verze. 2026-12-20 / 1.0.13: kontrola nové verze. 2026-12-20 / 1.0.14: kontrola nové verze. 2026-12-20 / 1.0.15: metadata, veřejná dokumentace a vydávací kontrola. 2026-12-20 / 1.0.16: externí ukázka. 2026-12-20 / 1.0.17: kompaktní mazání. 2026-12-21 / 1.0.19: kontrola nové verze. 2026-12-21 / 1.0.20: kontrola nové verze. 2026-12-21 / 1.0.21: kontrola nové verze. 2026-12-21 / 1.0.22: kontrola nové verze."""
 from pathlib import Path
 import json
 import re
@@ -8,7 +8,7 @@ o_root = Path(__file__).resolve().parents[1]
 o_src = o_root / 'src'
 o_info = ET.parse(o_src/'appinfo/info.xml').getroot()
 assert o_info.findtext('id') == 'hc_hclogmanager'
-assert o_info.findtext('version') == '1.0.20'
+assert o_info.findtext('version') == '1.0.22'
 a_langs = 'en cs de es fr it nl pl pt sk uk'.split()
 for s_tag in ('name','summary','description'):
     assert {o_node.get('lang','en') for o_node in o_info.findall(s_tag)} == set(a_langs)
