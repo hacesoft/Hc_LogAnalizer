@@ -1,5 +1,12 @@
 # Historie změn
 
+## 1.0.22 — 21. 12. 2026
+- Filtr Pouze HaCeSOFT a konkrétní ID HaCeSOFT zahrnují i související aplikace z cesty požadavku a trasování výjimky. Původní ID zůstává zachováno.
+- Karta Chyby a kritické na widgetu otevírá přímo společný filtr obou úrovní; stejná volba je v nabídce filtrů.
+
+## 1.0.21 — 21. 12. 2026
+- Aktualizována uživatelská, správcovská a vývojářská dokumentace v češtině a angličtině. Doplněna kontrola veřejné dokumentace a neutrální ukázka formátu času. Funkce aplikace beze změny.
+
 ## 1.0.20 — 21. 12. 2026
 - Čitelný místní čas záznamů, osobní formátovací maska, UTC, původní ISO, živý náhled a zachování zdrojového času v detailu a exportu. Starší předvolby bez migrace.
 
@@ -13,15 +20,15 @@
 
 ## 1.0.17 — 20. 12. 2026
 - Karta Mazání logu je na desktopu dvousloupcová: vlevo rozsah mazání, vpravo záloha pro operaci a globální politika, dole všechna tři bezpečnostní potvrzení s tlačítkem mazání. Volby úrovní viditelné pouze při příslušném rozsahu. Na úzké obrazovce zůstávají ovládací prvky dostupné v jednom sloupci. Bez změny API mazání a politiky záloh.
-- Externí prezentační obrázek upraven do jednotného stylu tří za sebou řazených karet se stejnými fiktivními součty. Externí URL zůstala stejná.
+- Aktualizována ilustrační ukázka prohlížeče logu, statistik a widgetu.
 
 ## 1.0.16 — 20. 12. 2026
-- Doplněna jednotná prezentační ukázka prohlížeče logu, historie a widgetu se společnými fiktivními daty. README CZ/EN i metadata App Storu používají externí obrázek GitHubu `screenshot/01.png`; obrázek se nepřibaluje. Bez změny provozní logiky.
+- Doplněna ilustrační ukázka prohlížeče logu, statistik a widgetu.
 
 ## 1.0.15 — 20. 12. 2026
-- Přehledná veřejná dokumentace CZ/EN: instalace, Core, uživatelská příručka, statistiky, data a obnova, interní API a příprava vydání. Upřesněn rozdíl mezi rotací volitelných záloh a uchováním obnovovacích snímků a mezi automaticky pozorovanými změnami a událostmi z logu.
+- Přehledná veřejná dokumentace CZ/EN: instalace, Core, uživatelská příručka, statistiky, data a obnova, správcovské API a vývojářská příručka. Upřesněn rozdíl mezi rotací volitelných záloh a uchováním obnovovacích snímků a mezi automaticky pozorovanými změnami a událostmi z logu.
 - Doplněny potvrzené odkazy GitHubu, hlášení chyb, repozitáře a dokumentace, odkaz autora a sjednoceny popisy App Store v 11 jazycích. Zachováno ID, licence, závislosti a stávající migrace.
-- Ochrana zdrojového repozitáře, čtecí kontroly GitHub CI, ověření veřejných odkazů a pokyny pro nepodepsané sestavení. Bez podpisu, publikace a změny chování aplikace.
+- Doplněny automatické kontroly zdrojů a odkazů dokumentace.
 
 ## 1.0.14 — 20. 12. 2026
 - Trvalé denní statistiky UTC v nativní databázi, pět úrovní, poznámky, rozpoznané aktualizace/údržba a pozorované změny instalovaných verzí. Minimální interval cronu pět minut a ruční sběr.

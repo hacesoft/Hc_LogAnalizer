@@ -1,4 +1,5 @@
-/* 2026-12-18 / 1.0.8: samostatný řádek časového rozsahu. */
+/* 2026-12-18 / 1.0.8: samostatný řádek časového rozsahu.
+ * 2026-12-21 / 1.0.22: rozlišení souvisejících ID aplikací. */
 /* Rozložení protokolu a detailu. Předpony: žádné.
  * 2026-12-18 / 1.0.0: první verze.
  * 2026-12-18 / 1.0.2: celoplošné rozložení, posuvné menu a barvy úrovní.
@@ -196,3 +197,5 @@
 .hc-log-ntfy-state>div{border:1px solid var(--color-border);border-radius:8px;padding:8px;display:grid;gap:3px;overflow-wrap:anywhere}
 .hc-log-ntfy-state span{font-size:12px;color:var(--color-text-maxcontrast)}
 @container(max-width:580px){.hc-log-ntfy-grid,.hc-log-ntfy-alarm-options{grid-template-columns:minmax(0,1fr)}}
+
+#hc-logmanager .hc-log-related-apps{display:block;font-size:.85em;font-weight:600;overflow-wrap:anywhere}

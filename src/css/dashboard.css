@@ -1,7 +1,8 @@
 /* Dashboard Hc LogManager: kompaktní přehled respektující motiv Nextcloudu.
  * Předpony: žádné.
  * 2026-12-20 / 1.0.11: první verze.
- * 2026-12-20 / 1.0.12: omezení na přidělený hostitel, prostá cesta, nízké řádky a akce. */
+ * 2026-12-20 / 1.0.12: omezení na přidělený hostitel, prostá cesta, nízké řádky a akce.
+ * 2026-12-21 / 1.0.22: interaktivní souhrn chyb. */
 .icon-hc-logmanager-dashboard{background-image:url('../img/app.svg')}
 /* Přímý hostitel widgetu respektuje pevnou výšku panel--content na desktopu.
    Na úzkém Dashboardu ponechá automatickou výšku. Žádné posuvníky. */
@@ -17,7 +18,9 @@
 .hc-log-widget .hc-log-widget-totals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .hc-log-widget .hc-log-widget-total{display:flex;flex-direction:column;justify-content:space-between;gap:2px;padding:5px 7px;border:1px solid var(--color-border);border-radius:8px;background:var(--color-background-hover);min-width:0}
 .hc-log-widget .hc-log-widget-number{font-size:22px;line-height:26px;font-weight:750}
-.hc-log-widget .hc-log-widget-error-total{border-inline-start:3px solid var(--color-error,#d43535)}
+.hc-log-widget .hc-log-widget-error-total{border-inline-start:3px solid var(--color-error,#d43535);color:var(--color-main-text);text-decoration:none;cursor:pointer}
+.hc-log-widget .hc-log-widget-error-total:hover{border-color:var(--color-error,#d43535);text-decoration:none;background:var(--color-background-dark,var(--color-background-hover))}
+.hc-log-widget .hc-log-widget-error-total:focus-visible{outline:2px solid var(--color-primary-element);outline-offset:1px}
 .hc-log-widget .hc-log-widget-levels{display:flex;flex-direction:column;gap:0;margin:0;padding:0}
 .hc-log-widget .hc-log-widget-level-row{display:flex;justify-content:space-between;align-items:center;gap:8px;min-width:0;min-height:0;padding:1px 0;margin:0;line-height:18px;font-size:13px}
 .hc-log-widget .hc-log-widget-level-label{display:flex;align-items:center;gap:6px;min-width:0;font-weight:500;line-height:18px;min-height:0;padding:0;margin:0}

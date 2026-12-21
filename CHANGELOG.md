@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.22 — 21 December 2026
+- HaCeSOFT-only and individual HaCeSOFT ID filters also match related apps inferred from request paths and structured exception traces. The original log ID is preserved.
+- Clicking the Dashboard error/critical tile opens the combined severity filter, also available in the filter menu.
+
+## 1.0.21 — 21 December 2026
+- Updated Czech and English user, administrator and contributor documentation. Added public-documentation checks and a neutral date/time preview example. Application behavior is unchanged.
+
 ## 1.0.20 — 21 December 2026
 - Readable browser-local log timestamps, per-administrator format mask, UTC, original ISO, live preview and unchanged source timestamps in details and exports. Existing preferences remain compatible without a migration.
 
@@ -13,15 +20,15 @@
 
 ## 1.0.17 — 2026-12-20
 - Reorganized the Delete log settings tab into two columns on desktop: scope on the left, per-operation backup and global backup policy on the right, and all three safety confirmations with the delete button below. Level choices are shown only for the corresponding scope. On narrow displays controls remain accessible in one column. No changes to the cleanup API or backup policy.
-- Updated the GitHub-only demonstration image to the consistent three overlapping card style, using the same synthetic totals. No change to its external URL.
+- Updated the illustrative screenshot of the log viewer, daily statistics and Dashboard.
 
 ## 1.0.16 — 2026-12-20
-- Added a unified demonstration screenshot with consistent synthetic log records, historical statistics and Dashboard counts. All three views use the same illustrative dataset. Both READMEs and App Store metadata reference the external GitHub image at `screenshot/01.png`; it is not bundled. No runtime logic changed.
+- Added an illustrative screenshot showing the log viewer, daily statistics and Dashboard.
 
 ## 1.0.15 — 2026-12-20
-- Restructured the English and Czech public documentation: installation, Core, user guide, statistics, data and recovery, internal API and release preparation. Clarified backup rotation versus recovery snapshot retention and automatic observation versus log events.
+- Restructured the English and Czech public documentation: installation, Core, user guide, statistics, data and recovery, administrator API and contributor documentation. Clarified backup rotation versus recovery snapshot retention and automatic observation versus log events.
 - Added confirmed GitHub homepage, issue tracker, repository and documentation links, author homepage and consistent App Store descriptions in 11 languages. Retained the existing app ID, license, dependencies and migration.
-- Added source-control safeguards, a read-only GitHub CI check, public documentation validation and explicit unsigned-build guidance. No signing or publication performed; no changes to application behavior.
+- Added automated source and documentation link checks.
 
 ## 1.0.14 — 2026-12-20
 - Persistent daily UTC statistics with native Nextcloud database migrations, five severity counters, daily notes and detected upgrade/maintenance events, and observed installed-version changes. A five-minute minimum cron interval and manual collection import newly appended records.

@@ -12,7 +12,7 @@ Hc LogManager gives Nextcloud administrators a single workspace to inspect file-
 - **NTFY notifications:** opt-in personal administrator settings, severity selection, private or public server, batched alerts, daily summaries and configurable volume alarms. Only aggregate counts leave Nextcloud. See [NTFY setup and operation](docs/en/NTFY.md).
 - **Daily statistics:** persistent UTC history, stacked chart and daily table, per-day administrator notes and automatically detected upgrade/maintenance events. Observed changes in installed versions are distinguished from events recorded in the log.
 - **Cleanup and backup:** explicitly confirmed experimental live cleanup by selection, severity, filters or entire log. Global backup preference and adjustable maximum number of managed backups (1–100, default 5); the oldest managed optional backup is pruned automatically. An independent recovery snapshot protects against concurrent writers.
-- **Personal workspace:** retractable filter drawer, individual severity colors and visibility, optional counters and multilingual interface (11 languages).
+- **Personal workspace:** retractable filter drawer, individual severity colors and visibility, optional counters, configurable date and time format, local time or UTC, and multilingual interface (11 languages).
 
 **Important:** live cleanup is experimental. Nextcloud's writers do not share the application's lock. A separate removed-record backup is optional, but the original recovery snapshot is initially retained even without one. For strictly controlled physical rewriting, stop all writers and use the offline tool. See [cleanup and recovery](docs/CLEANUP.md) before deleting logs.
 
@@ -24,7 +24,7 @@ Log viewer, daily statistics and Dashboard widget — illustrative data.
 
 ## Getting started
 
-Install **HC Shared App Core** 0.31.7 or newer and enable it. Once Hc LogManager is published, install it from [Nextcloud Apps](https://apps.nextcloud.com/apps/hc_hclogmanager) as an administrator. The application requires Nextcloud 35, PHP 8.3+ and a local file-based JSON log. Enable regular Nextcloud background jobs for historical statistics. No separate database server or Docker container is required.
+Install **HC Shared App Core** 0.31.7 or newer and enable it. Install Hc LogManager from [Nextcloud Apps](https://apps.nextcloud.com/apps/hc_hclogmanager) as an administrator. The application requires Nextcloud 35, PHP 8.3+ and a local file-based JSON log. Enable regular Nextcloud background jobs for historical statistics. No separate database server or Docker container is required.
 
 See [installation and requirements](docs/en/01_INSTALLATION.md) for official installation, updates and advanced deployment.
 
@@ -36,11 +36,11 @@ See [installation and requirements](docs/en/01_INSTALLATION.md) for official ins
 | [HC Shared App Core](docs/en/02_CORE.md) | Dependency and personal interface preferences |
 | [User guide](docs/en/USER_GUIDE.md) | Filters, selection, exports, dashboard and cleanup workflow |
 | [Statistics](docs/en/STATISTICS.md) | Daily history, automatic events, notes, collection and limitations |
+| [NTFY notifications](docs/en/NTFY.md) | Setup, batching, daily reports and alarms |
 | [Backups and data](docs/en/03_DATA.md) | Global backup policy, recovery, storage and privacy |
 | [Cleanup and recovery](docs/CLEANUP.md) | Detailed live/offline safety procedures (EN/CZ) |
-| [Development and release](docs/en/DEVELOPMENT.md) | Source layout, checks, release artifacts and signing |
+| [Development and contributions](docs/en/DEVELOPMENT.md) | Source layout, local testing and reporting issues |
 | [API reference](docs/en/API.md) | Administrator endpoints and response conventions |
-| [App Store screenshots](docs/en/APPSTORE_SCREENSHOTS.md) | Public, safe screenshots and metadata |
 
 ## Project
 

@@ -130,6 +130,7 @@ OC.L10N.register("hc_hclogmanager", {
   "Selected out of filtered records": "Aus gefilterten Einträgen ausgewählt",
   "Log file": "Protokolldatei",
   "Total records": "Einträge gesamt",
+  "Related HaCeSOFT apps": "Zugehörige HaCeSOFT-Apps",
   "Errors and critical records": "Fehler und kritische Einträge",
   "Last updated": "Aktualisiert",
   "Refresh": "Aktualisieren",

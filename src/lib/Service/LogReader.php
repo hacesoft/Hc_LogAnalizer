@@ -8,7 +8,8 @@
  * 2026-12-18 / 1.0.5: přesné časové hranice rychlých filtrů.
  
  * 2026-12-18 / 1.0.6: počty podle filtrů a rozšířené časové předvolby.
- * 2026-12-20 / 1.0.9: identifikátory fyzických řádek a sdílené ověření filtrů. */
+ * 2026-12-20 / 1.0.9: identifikátory fyzických řádek a sdílené ověření filtrů.
+ * 2026-12-21 / 1.0.22: rozpoznání souvisejících aplikací a společný filtr chyb. */
 declare(strict_types=1);
 namespace OCA\HcHclogmanager\Service;
 
@@ -37,7 +38,7 @@ final class LogReader {
             }
             $aResult[$sKey] = trim($mValue);
         }
-        if ($aResult['level'] !== '' && !in_array($aResult['level'], ['0','1','2','3','4'], true)) {
+        if ($aResult['level'] !== '' && !in_array($aResult['level'], ['0','1','2','3','4','errors'], true)) {
             throw new InvalidArgumentException('Invalid filter.');
         }
         $aResult['levels'] = $aFilters['levels'] ?? [0,1,2,3,4];
@@ -80,6 +81,73 @@ final class LogReader {
 
     // -------------------------------------------------------------------
     /**
+     * Vrátí normalizované ID aplikace HaCeSOFT, pouze z platného identifikátoru.
+     * @param mixed $mValue Možný identifikátor.
+     * @return string ID, nebo prázdný řetězec.
+     */
+    private function hcId(mixed $mValue): string {
+        return is_string($mValue) && preg_match('~^hc_[a-z0-9_-]{1,125}$~iD', $mValue) === 1
+            ? strtolower($mValue) : '';
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Rozpozná související aplikace z původního ID, cesty požadavku a výjimky.
+     * Neprohledává volný text, argumenty výjimky ani parametry URL.
+     * @param array $aRecord Původní záznam.
+     * @return array Seznam jedinečných ID, nikoli určení výhradního viníka.
+     */
+    public function relatedHcApps(array $aRecord): array {
+        $aIds = [];
+        $sId = $this->hcId($aRecord['app'] ?? null);
+        if ($sId !== '') $aIds[$sId] = true;
+        $mUrl = $aRecord['url'] ?? null;
+        if (is_string($mUrl) && str_starts_with($mUrl, '/') && !str_starts_with($mUrl, '//')) {
+            $sPath = parse_url($mUrl, PHP_URL_PATH);
+            // Pouze cesta aplikačního požadavku; ne WebDAV ani souborový obsah.
+            if (is_string($sPath) &&
+                preg_match('~^/(?:[^/]+/)*?apps/([^/]+)(?:/|$)~', $sPath, $aMatch) === 1 &&
+                preg_match('~/(?:remote\.php|public\.php|ocs(?:/|$)|dav(?:/|$)|files(?:/|$))~i', substr($sPath, 0, strpos($sPath, '/apps/'))) !== 1) {
+                $sId = $this->hcId($aMatch[1]);
+                if ($sId !== '') $aIds[$sId] = true;
+            }
+        }
+        $mException = $aRecord['exception'] ?? $aRecord['Exception'] ?? null;
+        // Dekódování JSON má omezenou hloubku; ochrana také při přímém volání.
+        for ($nDepth = 0; is_array($mException) && $nDepth < 128; ++$nDepth) {
+            $sId = $this->hcFileId($mException['File'] ?? $mException['file'] ?? null);
+            if ($sId !== '') $aIds[$sId] = true;
+            $mTrace = $mException['Trace'] ?? $mException['trace'] ?? null;
+            if (is_array($mTrace)) {
+                foreach ($mTrace as $mFrame) {
+                    if (!is_array($mFrame)) continue;
+                    $sId = $this->hcFileId($mFrame['file'] ?? $mFrame['File'] ?? null);
+                    if ($sId !== '') $aIds[$sId] = true;
+                }
+            }
+            $mException = $mException['Previous'] ?? $mException['previous'] ?? null;
+        }
+        return array_keys($aIds);
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Zjistí ID z cesty zdrojového souboru v adresáři aplikací Nextcloudu.
+     * @param mixed $mFile Cesta ze strukturovaného pole výjimky.
+     * @return string ID aplikace, nebo prázdný řetězec.
+     */
+    private function hcFileId(mixed $mFile): string {
+        if (!is_string($mFile)) return '';
+        $sFile = str_replace('\\', '/', $mFile);
+        return preg_match('~/(?:custom_apps|apps)/([^/]+)/[^/].*$~D', $sFile, $aMatch) === 1
+            ? $this->hcId($aMatch[1]) : '';
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
      * Posoudí záznam proti filtrům; data se porovnávají v UTC.
      * @param array $aRecord Záznam logu.
      * @param string $sRaw Originální řádka.
@@ -87,11 +155,16 @@ final class LogReader {
      * @return bool Shoda.
      */
     public function matches(array $aRecord, string $sRaw, array $aFilters): bool {
-        $sApp = is_string($aRecord['app'] ?? null) ? $aRecord['app'] : '';
-        if ($aFilters['app'] !== '' && strcasecmp($sApp, $aFilters['app']) !== 0) return false;
-        if ($aFilters['hc'] && !str_starts_with($sApp, 'hc_')) return false;
         if (!in_array($aRecord['level'] ?? null, $aFilters['levels'], true)) return false;
-        if ($aFilters['level'] !== '' && (string)($aRecord['level'] ?? '') !== $aFilters['level']) return false;
+        if ($aFilters['level'] === 'errors') {
+            if (!in_array($aRecord['level'], [3,4], true)) return false;
+        } elseif ($aFilters['level'] !== '' && (string)$aRecord['level'] !== $aFilters['level']) return false;
+        $sApp = is_string($aRecord['app'] ?? null) ? $aRecord['app'] : '';
+        $sHcId = $this->hcId($aFilters['app']);
+        $aRelated = ($aFilters['hc'] || $sHcId !== '') ? $this->relatedHcApps($aRecord) : [];
+        if ($aFilters['app'] !== '' && strcasecmp($sApp, $aFilters['app']) !== 0 &&
+            ($sHcId === '' || !in_array($sHcId, $aRelated, true))) return false;
+        if ($aFilters['hc'] && $aRelated === []) return false;
         if ($aFilters['query'] !== '' && stripos($sRaw, $aFilters['query']) === false) return false;
         if ($aFilters['from'] !== '' || $aFilters['to'] !== '' || $aFilters['since'] !== null) {
             $sTime = is_string($aRecord['time'] ?? null) ? $aRecord['time'] : '';
@@ -147,6 +220,7 @@ final class LogReader {
             $bTail = $sCursor === '';
             $nSkipped = 0;
             $aRows = [];
+            $aRelatedApps = [];
             $aRecordIds = [];
             $nPayload = 0;
             $bStop = false;
@@ -187,6 +261,7 @@ final class LogReader {
                                 break;
                             }
                             $aRows[] = $aRecord;
+                            $aRelatedApps[] = $this->relatedHcApps($aRecord);
                             $aRecordIds[] = $sIdentity . ':' . $nBase . ':' . hash('sha256', $sPart);
                             $nPayload += strlen($sPart);
                         }
@@ -215,7 +290,7 @@ final class LogReader {
             if ($aCurrent === false || $aCurrent['dev'] !== $aStat['dev'] || $aCurrent['ino'] !== $aStat['ino'] || $aCurrent['size'] < $nSize) {
                 throw new RuntimeException('Log changed. Refresh the list.');
             }
-            return ['rows' => $aRows, 'recordIds' => $aRecordIds, 'next' => $nBoundary > 0 ? $sIdentity . ':' . $nBoundary . ($bResumeOversize ? ':skip' : '') : '', 'size' => $nSize, 'skipped' => $nSkipped];
+            return ['rows' => $aRows, 'relatedApps' => $aRelatedApps, 'recordIds' => $aRecordIds, 'next' => $nBoundary > 0 ? $sIdentity . ':' . $nBoundary . ($bResumeOversize ? ':skip' : '') : '', 'size' => $nSize, 'skipped' => $nSkipped];
         } finally {
             fclose($hFile);
         }

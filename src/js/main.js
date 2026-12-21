@@ -15,7 +15,9 @@
  * 2026-12-20 / 1.0.17: zobrazení voleb úrovní pouze u příslušného rozsahu mazání.
  * 2026-12-21 / 1.0.18: vlastní karta, ukládání a test NTFY.
  * 2026-12-21 / 1.0.19: srozumitelná chyba při neplatné JSON odpovědi.
- * 2026-12-21 / 1.0.20: osobní maska zobrazení času s místním pásmem nebo UTC. */
+ * 2026-12-21 / 1.0.20: osobní maska zobrazení času s místním pásmem nebo UTC.
+ * 2026-12-21 / 1.0.21: neutrální ilustrační čas pro náhled formátu.
+ * 2026-12-21 / 1.0.22: související aplikace, společný filtr chyb a přímý odkaz. */
 // -------------------------------------------------------------------
 /** Spustí aplikaci po načtení DOM. @returns {void} */
 function fnStartLogManager() {
@@ -29,7 +31,7 @@ function fnStartLogManager() {
     const aLevels = ['Debug','Info','Warning','Error','Fatal'];
     const oDefaults = Object.freeze({levelsMask:31,colorRows:true,showCounts:true,timeFormat:'DD.MM.YYYY HH:mm:ss',timeZone:'local',color0:'#dcefd7',color1:'#d6eaf5',color2:'#fff3d4',color3:'#f4d7d9',color4:'#d9c2e9'});
     let oSettings = {...oDefaults}, oSettingsClient = null, bSaving = false;
-    let aRows = [], aRecordIds = [], aHistory = [], sCursor = '', sNext = '', oActive = null, bBusy = false;
+    let aRows = [], aRelatedApps = [], aRecordIds = [], aHistory = [], sCursor = '', sNext = '', oActive = null, bBusy = false;
     let oCountRequest = null, aLogCounts = null, aActiveCounts = null;
     let oAbout = null;
     const oPeriodLabels = Object.freeze({today:'Today',yesterday:'Yesterday','1h':'Last 1 hour','2h':'Last 2 hours','24h':'Last 24 hours','7d':'Last 7 days','30d':'Last 30 days',all:'All time'});
@@ -80,8 +82,9 @@ function fnStartLogManager() {
         const sTo = fnEl('to').value;
         if (sFrom || sTo) sPeriod = 'custom';
         else if (sPeriod === 'custom') sPeriod = 'all';
-        return {query:fnEl('query').value.trim(),app:fnEl('app').value.trim(),level:fnEl('level').value,
-            levels:fnVisibleLevels(),from:sFrom,to:sTo,hc:fnEl('hc').checked,
+        const sLevel = fnEl('level').value;
+        return {query:fnEl('query').value.trim(),app:fnEl('app').value.trim(),level:sLevel,
+            levels:sLevel === 'errors' ? [3,4] : fnVisibleLevels(),from:sFrom,to:sTo,hc:fnEl('hc').checked,
             period:sPeriod,...fnPeriodRange(sPeriod)};
     }
 
@@ -166,9 +169,9 @@ function fnStartLogManager() {
         fnEl('time-zone').value = oSettings.timeZone;
         fnPreviewTime();
         for (const hOption of fnEl('level').options) {
-            hOption.disabled = hOption.value !== '' && !aVisible.includes(Number(hOption.value));
+            hOption.disabled = hOption.value !== '' && hOption.value !== 'errors' && !aVisible.includes(Number(hOption.value));
         }
-        if (fnEl('level').value !== '' && !aVisible.includes(Number(fnEl('level').value))) fnEl('level').value = '';
+        if (fnEl('level').value !== '' && fnEl('level').value !== 'errors' && !aVisible.includes(Number(fnEl('level').value))) fnEl('level').value = '';
     }
 
 
@@ -265,7 +268,7 @@ function fnStartLogManager() {
         hMask.setAttribute('aria-invalid',String(!bValid));
         hZone.disabled = hMask.value === 'ISO';
         fnEl('time-preview').textContent = bValid
-            ? fnFormatLogTime('2026-12-21T11:20:01.123+00:00',hMask.value,hZone.value)
+            ? fnFormatLogTime('2025-01-15T12:34:56.789+00:00',hMask.value,hZone.value)
             : fnT('Invalid date and time format.');
         return bValid;
     }
@@ -459,7 +462,7 @@ function fnStartLogManager() {
             hCount.style.setProperty('--hc-log-count-bg',sColor);
             hCount.style.setProperty('--hc-log-count-fg',fnContrast(sColor));
             hCount.disabled = bBusy || bSaving || !fnVisibleLevels().includes(nLevel);
-            hCount.setAttribute('aria-pressed',String(oActive?.level === String(nLevel)));
+            hCount.setAttribute('aria-pressed',String(oActive?.level === String(nLevel) || (oActive?.level === 'errors' && nLevel >= 3)));
         }
     }
 
@@ -534,7 +537,7 @@ function fnStartLogManager() {
     function fnActiveTotal() {
         if (!aActiveCounts || !oActive) return null;
         return aActiveCounts.reduce((nSum,nCount,nLevel)=>nSum+
-            (oActive.levels.includes(nLevel) && (oActive.level === '' || oActive.level === String(nLevel)) ? nCount : 0),0);
+            (oActive.levels.includes(nLevel) && (oActive.level === '' || oActive.level === String(nLevel) || (oActive.level === 'errors' && nLevel >= 3)) ? nCount : 0),0);
     }
 
 
@@ -572,7 +575,8 @@ function fnStartLogManager() {
             return;
         }
         const aLabels = [];
-        if (oActive.level !== '') aLabels.push(fnT(aLevels[Number(oActive.level)]));
+        if (oActive.level === 'errors') aLabels.push(fnT('Errors and critical records'));
+        else if (oActive.level !== '') aLabels.push(fnT(aLevels[Number(oActive.level)]));
         else if (oActive.levels.length !== 5) aLabels.push(...oActive.levels.map(nLevel=>fnT(aLevels[nLevel])));
         if (oActive.app) aLabels.push(oActive.app);
         if (oActive.hc) aLabels.push(fnT('HaCeSOFT only'));
@@ -697,7 +701,16 @@ function fnStartLogManager() {
             hLevel.className = 'hc-log-level hc-log-level-' + (Number.isInteger(nLevel) && nLevel >= 0 && nLevel <= 4 ? nLevel : 0);
             hLevel.textContent = aLevels[nLevel] ? fnT(aLevels[nLevel]) : String(nLevel);
             hRow.insertCell().append(hLevel);
-            hRow.insertCell().textContent = fnText(oRecord.app);
+            const hApp = hRow.insertCell();
+            hApp.textContent = fnText(oRecord.app);
+            const aRelated = (aRelatedApps[nIndex] ?? []).filter(sId => typeof sId === 'string' && sId !== fnText(oRecord.app).toLowerCase());
+            if (aRelated.length) {
+                const hRelated = document.createElement('small');
+                hRelated.className = 'hc-log-related-apps';
+                hRelated.title = fnT('Related HaCeSOFT apps');
+                hRelated.textContent = aRelated.join(', ');
+                hApp.append(hRelated);
+            }
             hRow.insertCell().textContent = fnText(oRecord.message).slice(0,400);
             const hDetail = document.createElement('button');
             hDetail.type = 'button';
@@ -721,7 +734,7 @@ function fnStartLogManager() {
         bBusy = true;
         const oFilters = sMode === 'refresh' ? (oOverride ?? fnFilters()) : oActive;
         if (sMode === 'refresh') {
-            aRows = []; aRecordIds = []; oSelected.clear(); aHistory = []; sCursor = ''; sNext = ''; oActive = null;
+            aRows = []; aRelatedApps = []; aRecordIds = []; oSelected.clear(); aHistory = []; sCursor = ''; sNext = ''; oActive = null;
             fnFilterIndicator();
             oCountRequest?.abort();
             aLogCounts = null;
@@ -754,7 +767,11 @@ function fnStartLogManager() {
             sCursor = sPage; sNext = oData.next; oActive = oFilters;
             fnFilterIndicator();
             if (sMode === 'refresh') fnLoadCounts();
+            if (Array.isArray(oData.apps)) for (const sId of oData.apps) if (typeof sId === 'string') oApps.add(sId);
             for (const oRow of oData.rows) if (typeof oRow.app === 'string') oApps.add(oRow.app);
+            aRelatedApps = Array.isArray(oData.relatedApps) && oData.relatedApps.length === oData.rows.length
+                ? oData.relatedApps.map(aIds => Array.isArray(aIds) ? aIds.filter(sId => typeof sId === 'string') : []) : [];
+            for (const aIds of aRelatedApps) for (const sId of aIds) oApps.add(sId);
             fnEl('apps').replaceChildren(...Array.from(oApps).sort().map(sAppId => {
                 const hOption = document.createElement('option'); hOption.value = sAppId; return hOption;
             }));
@@ -1058,7 +1075,7 @@ function fnStartLogManager() {
         }
         fnEl('level').value = sLevel;
         // Rychlá úroveň nemění již aplikovaný časový interval.
-        const oFilters = oActive ? {...oActive,level:sLevel,levels:fnVisibleLevels()} : null;
+        const oFilters = oActive ? {...oActive,level:sLevel,levels:sLevel === 'errors' ? [3,4] : fnVisibleLevels()} : null;
         fnLoad('','refresh',oFilters);
     }
 
@@ -1476,6 +1493,7 @@ function fnStartLogManager() {
             fnEl('settings-status').textContent = fnT('Could not load settings.');
         }
         fnSettingsControls();
+        if (new URLSearchParams(window.location.search).get('level') === 'errors') fnEl('level').value = 'errors';
         fnEl('content').hidden=false;
         fnMenu(false,false);
         fnEl('menu-toggle').onclick=()=>fnMenu(fnEl('menu').hidden);

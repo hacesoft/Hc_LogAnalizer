@@ -4,7 +4,8 @@
  * 2026-12-18 / 1.0.3: počty a nadlimitní řádky.
  * 2026-12-18 / 1.0.5: přesné časové hranice a validace intervalů. 
  * 2026-12-18 / 1.0.6: počty podle filtrů a rozšířené časové předvolby.
- * 2026-12-21 / 1.0.20: validace formátu času a kompatibilita starších předvoleb. */
+ * 2026-12-21 / 1.0.20: validace formátu času a kompatibilita starších předvoleb.
+ * 2026-12-21 / 1.0.22: strukturovaná vazba na aplikaci a společná závažnost. */
 declare(strict_types=1);
 require __DIR__ . '/../src/lib/Service/LogReader.php';
 use OCA\HcHclogmanager\Service\LogReader;
@@ -47,6 +48,33 @@ try {
         $oReader->page($sPath,['levels'=>['3']]);
         fnCheck(false,'invalid levels accepted');
     } catch (InvalidArgumentException $oError) {}
+    // Původní app zůstává beze změny, i když jde o chybu hostované aplikace.
+    $aCases = [
+        ['level'=>1,'app'=>'hc_example','reqId'=>'direct'],
+        ['level'=>3,'app'=>'index','reqId'=>'trace','exception'=>['Trace'=>[['file'=>'/srv/nextcloud/custom_apps/hc_example/templates/main.php']]]],
+        ['level'=>4,'app'=>'core','reqId'=>'previous','exception'=>['Previous'=>['File'=>'/srv/nextcloud/apps/hc_example/lib/Test.php']]],
+        ['level'=>2,'app'=>'index','reqId'=>'url','url'=>'/nextcloud/index.php/apps/hc_example/api/list?x=1'],
+        ['level'=>3,'app'=>'index','reqId'=>'message','message'=>'/srv/custom_apps/hc_example/test.php','url'=>'/apps/files/?q=/apps/hc_example/','exception'=>['Trace'=>[['file'=>'/srv/nextcloud/lib/base.php','args'=>['/srv/custom_apps/hc_example/test.php']]]]],
+        ['level'=>4,'app'=>'webdav','reqId'=>'dav','url'=>'/remote.php/dav/files/demo/apps/hc_example/test.php'],
+        ['level'=>3,'app'=>'hc_other','reqId'=>'other'],
+        ['level'=>0,'app'=>'index','reqId'=>'file','exception'=>['file'=>'/srv/nextcloud/apps/hc_example/lib/Test.php']],
+        ['level'=>3,'app'=>'index','reqId'=>'combined','url'=>'/apps/hc_other/list','exception'=>['Trace'=>[['file'=>'/srv/nextcloud/custom_apps/hc_example/lib/Test.php']]]],
+    ];
+    $aOriginalLines = array_map(fn($aRecord)=>json_encode($aRecord), $aCases);
+    $sBefore = file_get_contents($sPath);
+    file_put_contents($sPath,implode("\n",$aOriginalLines)."\n");
+    $aPage = $oReader->page($sPath,['hc'=>true]);
+    fnCheck(array_column($aPage['rows'],'reqId') === ['combined','file','other','url','previous','trace','direct'],'HC direct, trace, file, previous and route only');
+    fnCheck($aPage['relatedApps'][0] === ['hc_other','hc_example'],'multiple related apps');
+    fnCheck($aPage['rows'][5] === $aCases[1],'original trace and app preserved');
+    $aPage = $oReader->page($sPath,['app'=>'hc_example','level'=>'errors','hc'=>true]);
+    fnCheck(array_column($aPage['rows'],'reqId') === ['combined','previous','trace'],'group and specific related app intersection');
+    fnCheck($oReader->counts($sPath,'',['app'=>'hc_example','level'=>'errors'])['counts'] === [1,1,1,2,1],'per-level counts with related app');
+    fnCheck(array_column($oReader->page($sPath,['level'=>'errors'])['rows'],'reqId') === ['combined','other','dav','message','previous','trace'],'group across all apps');
+    fnCheck(array_column($oReader->page($sPath,['app'=>'index','level'=>'errors'])['rows'],'reqId') === ['combined','message','trace'],'non-HC ID remains exact');
+    fnCheck(file_get_contents($sPath) === implode("\n",$aOriginalLines)."\n",'read leaves raw file unchanged');
+    file_put_contents($sPath,$sBefore);
+    echo "PASS: related HaCeSOFT apps and combined error severity\n";
     $aSettings = DisplaySettings::DEFAULTS;
     $aSettings['levelsMask'] = 24;
     $aSettings['color3'] = '#AABBCC';

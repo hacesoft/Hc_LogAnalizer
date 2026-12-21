@@ -3,6 +3,7 @@
  * Předpony: h DOM, s řetězec, a pole, o objekt, n číslo, b bool, fn funkce.
  * 2026-12-20 / 1.0.11: první verze, omezené asynchronní čtení.
  * 2026-12-20 / 1.0.12: kompaktní karta, prostá cesta a odkaz do aplikace.
+ * 2026-12-21 / 1.0.22: klikací karta chyb s přímým filtrem.
  */
 (function () {
     'use strict';
@@ -75,7 +76,11 @@
         const hErrors = fnElement('strong','hc-log-widget-number','–');
         const hTotalBox = fnElement('div','hc-log-widget-total');
         hTotalBox.append(fnElement('span','hc-log-widget-label',fnT('Total records')),hTotal);
-        const hErrorBox = fnElement('div','hc-log-widget-total hc-log-widget-error-total');
+        const hErrorBox = fnElement('a','hc-log-widget-total hc-log-widget-error-total');
+        hErrorBox.href = OC.generateUrl('/apps/' + sApp + '/') + '?level=errors';
+        hErrorBox.target = '_blank';
+        hErrorBox.rel = 'noopener noreferrer';
+        hErrorBox.title = fnT('Open log manager') + ' – ' + fnT('Errors and critical records');
         hErrorBox.append(fnElement('span','hc-log-widget-label',fnT('Errors and critical records')),hErrors);
         hTotals.append(hTotalBox,hErrorBox);
         const hLevels = fnElement('div','hc-log-widget-levels');

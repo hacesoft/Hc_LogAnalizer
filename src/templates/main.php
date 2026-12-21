@@ -14,7 +14,8 @@
  * 2026-12-20 / 1.0.17: kompaktní dvousloupcová karta mazání.
  * 2026-12-21 / 1.0.18: samostatná osobní karta NTFY.
  * 2026-12-21 / 1.0.19: popisek bez chybného formátovacího znaku procenta.
- * 2026-12-21 / 1.0.20: osobní formát data a času s ukázkou. */
+ * 2026-12-21 / 1.0.20: osobní formát data a času s ukázkou.
+ * 2026-12-21 / 1.0.22: společná volba chyb i kritických. */
 declare(strict_types=1);
 use OCP\Util;
 if ($_['coreEnabled']) {
@@ -47,6 +48,7 @@ $aLevels = ['Debug','Info','Warning','Error','Fatal'];
                         <label><?php p($l->t('Search')); ?><input id="hc-log-query" type="search" maxlength="500" placeholder="<?php p($l->t('Message, request ID, user…')); ?>"></label>
                         <label><?php p($l->t('Level')); ?>
                             <select id="hc-log-level"><option value=""><?php p($l->t('All enabled levels')); ?></option>
+                                <option value="errors"><?php p($l->t('Errors and critical records')); ?></option>
                                 <?php foreach ($aLevels as $nLevel => $sLevel): ?>
                                     <option value="<?php p($nLevel); ?>"><?php p($l->t($sLevel)); ?></option>
                                 <?php endforeach; ?>

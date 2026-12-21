@@ -130,6 +130,7 @@ OC.L10N.register("hc_hclogmanager", {
   "Selected out of filtered records": "Vybráno z filtrovaných",
   "Log file": "Soubor logu",
   "Total records": "Záznamů celkem",
+  "Related HaCeSOFT apps": "Související aplikace HaCeSOFT",
   "Errors and critical records": "Chyby a kritické",
   "Last updated": "Aktualizováno",
   "Refresh": "Obnovit",

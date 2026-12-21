@@ -4,6 +4,7 @@
  * Předpony: s text, a pole, n číslo, o objekt, h stream, b bool.
  * 2026-12-18 / 1.0.8: základní čištění.
  * 2026-12-20 / 1.0.9: přesný výběr, filtry, odmítnutí zastaralého řádku, nečitelné záznamy, test linuxového hardlinku.
+ * 2026-12-21 / 1.0.22: rozsah společného filtru a souvisejících aplikací.
  */
 declare(strict_types=1);
 require __DIR__.'/../src/lib/Service/LogReader.php';
@@ -43,6 +44,12 @@ try {
     $sLarge = json_encode(['level'=>1,'message'=>str_repeat('x',100000)])."\n";
     $sHuge = str_repeat('z',1100000)."\n";
     $sOriginal = $sInfo.$sError.$sLarge.$sInfo.$sOther.$sBroken.$sHuge;
+    file_put_contents($sPath,$sOriginal);
+    $sRelated = json_encode(['level'=>4,'app'=>'index','exception'=>['Trace'=>[['file'=>'/srv/nextcloud/custom_apps/hc_test/lib/Test.php']]]])."\n";
+    $sUnrelated = json_encode(['level'=>3,'app'=>'index','message'=>'hc_test'])."\n";
+    file_put_contents($sPath,$sInfo.$sError.$sRelated.$sUnrelated.$sBroken);
+    [$aResult,$sKept,$sRemoved] = fnStage($sPath,$oCleanup->normalizeScope('filtered',[],['app'=>'hc_test','hc'=>true,'level'=>'errors'],[]));
+    fnCheck($sKept === $sInfo.$sUnrelated.$sBroken && $sRemoved === $sError.$sRelated,'filtered cleanup respects combined severity and structured app evidence');
     file_put_contents($sPath,$sOriginal);
     $aPage = $oReader->page($sPath);
     fnCheck(count($aPage['recordIds'])===5 && count(array_unique($aPage['recordIds']))===5,'identities match rows, duplicates distinct');
