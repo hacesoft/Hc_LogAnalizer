@@ -34,13 +34,13 @@ V **Nastavení → Zobrazení** nastavte viditelnost úrovní pro osobní prohl�
 
 | Maska | Ukázka pro UTC |
 |---|---|
-| `DD.MM.YYYY HH:mm:ss` | 21.12.2026 11:20:01 |
-| `YYYY-MM-DD HH:mm:ss` | 2026-12-21 11:20:01 |
-| `HH:mm:ss` | 11:20:01 |
-| `YYYY-MM-DD HH:mm:ss.SSS Z` | 2026-12-21 11:20:01.123 +00:00 |
+| `DD.MM.YYYY HH:mm:ss` | 15.01.2025 12:34:56 |
+| `YYYY-MM-DD HH:mm:ss` | 2025-01-15 12:34:56 |
+| `HH:mm:ss` | 12:34:56 |
+| `YYYY-MM-DD HH:mm:ss.SSS Z` | 2025-01-15 12:34:56.123 +00:00 |
 | `ISO` | Původní časový údaj z logu bez převodu |
 
-Tokeny: `YYYY`/ `YY` rok, `MM` měsíc, `DD` den, `HH` hodiny (24h), `mm` minuty, `ss` sekundy, `SSS` milisekundy, `Z` posun pásma. Oddělovače mohou být mezera, tečka, čárka, dvojtečka, pomlčka, podtržítko, lomítko, závorky a T. Nepodporovaná maska se neuloží. Při neplatném nebo nejednoznačném časovém údaji zůstává původní hodnota. Najetím na buňku zobrazíte původní čas; kompletní detail, exporty, filtry, denní statistiky UTC, mazání a časování NTFY nejsou touto předvolbou ovlivněny. Každý správce má vlastní předvolbu; Obnovit výchozí obnoví i masku a pásmo.
+Tokeny: `YYYY`/`YY` rok, `MM` měsíc, `DD` den, `HH` hodiny (24h), `mm` minuty, `ss` sekundy, `SSS` milisekundy, `Z` posun pásma. Oddělovače mohou být mezera, tečka, čárka, dvojtečka, pomlčka, podtržítko, lomítko, závorky a T. Nepodporovaná maska se neuloží. Při neplatném nebo nejednoznačném časovém údaji zůstává původní hodnota. Najetím na buňku zobrazíte původní čas; kompletní detail, exporty, filtry, denní statistiky UTC, mazání a časování NTFY nejsou touto předvolbou ovlivněny. Každý správce má vlastní předvolbu; Obnovit výchozí obnoví i masku a pásmo.
 
 Kompaktní widget přidáte jako správce v přizpůsobení Přehledu Nextcloudu výběrem **Hc LogManager**. Zobrazuje cestu k logu, velikost, počty a přeskočené záznamy, tlačítka Obnovit a Otevřít log. Po otevření/obnovení spustí omezené čtecí počítání, nikoli trvalé periodické čtení či mazání. Widget ukazuje současný obsah logu; [historické statistiky](STATISTIKY.md) jsou samostatný databázový přehled.
 

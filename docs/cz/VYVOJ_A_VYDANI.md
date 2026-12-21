@@ -1,33 +1,44 @@
 [English](../en/DEVELOPMENT.md) · [Úvod projektu](../../README_CZ.md)
 
-# Vývoj a oficiální vydávání
+# Vývoj a přispívání
 
-## Struktura zdrojů a lokální kontroly
+## Struktura projektu
 
-Stálé ID aplikace je `hc_hclogmanager`. Verzi, kompatibilitu Nextcloudu/PHP a veřejné odkazy deklaruje [appinfo/info.xml](../../src/appinfo/info.xml). Provozní zdroje jsou v `src/`: metadata a směrování, PHP služby/kontrolery, nativní migrace a úloha na pozadí, šablony, stálé JS/CSS assety, ikona a jedenáct jazykových katalogů. Core je samostatná závislost, nikoli přibalený kód.
+Identifikátor aplikace je `hc_hclogmanager`. Verzi, požadavky na platformu a odkazy projektu deklaruje [appinfo/info.xml](../../src/appinfo/info.xml).
 
-Kořen repozitáře obsahuje dvojjazyčné návody, historii změn, licenci, vývojový instalátor, sestavovací skript a regresní testy. Samostatný offline nástroj je v [docs/tools](../tools/). Do zdrojového repozitáře nepatří podpisový soukromý klíč, certifikační tajemství, přístupový token, skutečné logy ani DB dump.
+| Adresář | Obsah |
+|---|---|
+| `src/` | Metadata, PHP, migrace, úlohy na pozadí, šablony, JS/CSS a jedenáct jazykových katalogů |
+| `tests/` | Regresní testy |
+| `scripts/` | Nástroje pro lokální sestavení a kontroly |
+| `docs/` | Dokumentace a [offline nástroj pro čištění logu](../tools/) |
 
-Lokální požadavky: PHP 8.3+ s mbstring, Python 3, Node.js a POSIX shell. Z čisté pracovní kopie spusťte:
+HC Shared App Core je samostatná závislost; viz [integrace Core](02_CORE.md).
+
+## Lokální vývoj a testování
+
+Požadavky: PHP 8.3+ s mbstring, Python 3, Node.js a POSIX shell. Stáhněte veřejný repozitář a z kořene projektu spusťte:
 
 ```sh
 sh build-release.sh
 ```
 
-Kontrolují se metadata, jazykové katalogy, odkazy veřejné dokumentace, syntaxe PHP/JS/shell a regrese čtečky, čištění, widgetu, statistik a offline nástroje. V `release/` vzniknou nepodepsané lokální sestavovací artefakty. GitHub CI spouští stejnou kontrolu. Lokální simulace nedokládají nativní migrace, reálné plánování ani bezpečné souběžné zápisy. Před vydáním otestujte čistou instalaci Nextcloudu 35 i upgrade z předcházející verze a ověřte migrace, oprávnění správce, dostupnost Core, statistiky a politiku záloh v izolovaném prostředí. Zvláště ověřte skutečnou podporu hardlinků a chování při souběhu se zapisovači, než se bude doporučovat živé čištění.
+Skript ověřuje metadata, lokalizaci, odkazy dokumentace a syntaxi a spouští regresní testy PHP a offline nástroje. GitHub CI provádí stejné kontroly. Lokální sestavení v adresáři `release/` je určené pro vývoj; oficiální aplikaci instalujte z katalogu aplikací Nextcloudu.
 
-## Vydávací balíky a podpis
+Změny testujte na izolované instanci Nextcloudu s fiktivními záznamy. Při zásazích do ukládání dat ověřte čistou instalaci i aktualizaci z předchozí verze, oprávnění správců, úlohy na pozadí i zachování stávajících dat. Před změnami čištění ověřte výměnu souboru, podporu souborového systému a souběh zapisovačů. Jednotkové testy tyto integrační zkoušky nenahrazují.
 
-Oddělujte zdroje a runtime:
+### Volitelná instalace na testovací Docker instanci
 
-- Ověřený veřejný zdrojový ZIP slouží pro GitHub, obsahuje dokumentaci, testy, sestavení a licenci. Není podepsanou instalovatelnou aplikací.
-- Runtime archiv obsahuje jedinou kořenovou složku `hc_hclogmanager/`, s `appinfo/info.xml`, potřebným PHP a provozními soubory v očekávaných cestách včetně nativních migrací. Bez zdrojových návodů/testů/workflow a tajných údajů.
-- Oficiálním balíkem pro Nextcloud je konečný podepsaný runtime TAR.GZ. Kontrolní součet i oddělený podpis balíku se musí vztahovat ke stejným bajtům. Lokální sestavovací artefakty jsou nepodepsané a nejsou oficiálním vydáním.
+Na oddělené testovací instanci Nextcloudu v Dockeru nejprve zkontrolujte instalátor a vytvořte zálohu prostředí. Z kořene projektu spusťte:
 
-Vydavatel nejprve získá podpisový certifikát Nextcloudu pro neměnné ID `hc_hclogmanager`. Příslušný soukromý klíč uchová bezpečně mimo zdrojový strom; při žádosti o certifikát sdílí pouze žádost o podpis certifikátu. Oficiální dokumentace: [podpis kódu](https://docs.nextcloud.com/server/stable/developer_manual/app_publishing_maintenance/code_signing.html) a [proces vydávání](https://docs.nextcloud.com/server/stable/developer_manual/app_publishing_maintenance/release_process.html).
+```sh
+sudo sh install.sh
+```
 
-Všechny změny provozního obsahu dokončete **před** podpisem příkazem Nextcloudu `occ integrity:sign-app`. Ověřte vzniklý `appinfo/signature.json`, zabalte přesně podepsanou složku a ověřte shodu finálního TAR.GZ a odděleného podpisu SHA-512. Nezměněný TAR.GZ nahrajte k veřejnému GitHub Release, uchovejte kontrolní součet, poté ve formuláři vydání na Nextcloud App Store zadejte veřejnou přímou URL archivu a jeho podpis. Podepsaný archiv již nepřebalujte ani neupravujte. Registrace aplikace, vydání certifikátu a zveřejnění jsou kroky vydavatele; tento repozitář nepodepisuje ani nepublikuje automaticky.
+Instalátor rozpoznává webový a cron kontejner Nextcloudu; název webového kontejneru lze zadat také výslovně. Připraví zdroje, ověří požadavky, zálohuje původní kód, zkontroluje kopii a vyvolá cílenou aktualizaci aplikace bez záměrné změny logů, režimu údržby nebo globálního upgradu Nextcloudu. Doprovodný `uninstall.sh` aplikaci deaktivuje a ponechá soubory i data. Pro běžnou instalaci z App Storu nejsou tyto skripty potřeba.
 
-V GitHubu i metadatech App Storu použijte stejné ID, verzi a licenci AGPL-3.0-or-later. Ověřte skutečnou veřejnou dostupnost dokumentace a případných deklarovaných screenshotů, dostupnost požadovaného Core a kompatibilitu podepsané aplikace s Nextcloudem 35. Vydání neoznačujte za dostupné, dokud není ověřená katalogová stránka a stažení.
+## Hlášení chyb a přispívání
 
-[Specifikace metadat](https://docs.nextcloud.com/server/stable/developer_manual/app_development/info.html) · [Obrázky pro App Store](OBRAZKY_APPSTORE.md) · [API](API.md)
+Při hlášení chyby uveďte verzi aplikace, Nextcloudu a PHP, očekávané a skutečné chování a postup k reprodukci. Používejte fiktivní nebo anonymizované logy a snímky bez účtů, přístupových údajů, soukromých cest a údajů o infrastruktuře. S každou změnou udržujte aktuální testy i české a anglické návody.
+
+[Hlášení chyb](https://github.com/hacesoft/Hc_LogAnalizer/issues) · [Uživatelská příručka](UZIVATELSKA_PRIRUCKA.md) · [API](API.md)

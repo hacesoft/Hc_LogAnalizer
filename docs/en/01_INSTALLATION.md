@@ -4,14 +4,12 @@
 
 ## 1. Official installation (recommended)
 
-After the first official release is available:
-
 1. Sign in as a Nextcloud administrator. Use Nextcloud **35** with PHP **8.3 or later**.
 2. Open **Apps**, install and enable [HC Shared App Core](https://apps.nextcloud.com/apps/hc_shared_app_core), version **0.31.7 or newer** (contract/API v1).
 3. Find [Hc LogManager](https://apps.nextcloud.com/apps/hc_hclogmanager), app ID `hc_hclogmanager`, and choose **Download and enable**.
 4. Open Hc LogManager in the Nextcloud administrator navigation. No separate database, Docker container or setup script is required.
 
-Nextcloud handles download, signature verification, installation and the application's native database migration. Do not copy raw source ZIPs into custom_apps. If the app is not yet listed, wait for the signed official release rather than bypassing signature checks.
+Nextcloud handles download, signature verification, installation and the application's native database migration. Do not copy raw source ZIPs into custom_apps. If the app is unavailable for your version of Nextcloud, verify the compatibility requirements.
 
 ## 2. Server requirements and verification
 
@@ -25,18 +23,10 @@ Nextcloud handles download, signature verification, installation and the applica
 
 Back up the Nextcloud database, configuration, files and any recovery/backup log directories you need before updating. Prefer application updates through **Apps**; native migrations create or extend the application's own tables. Update Core first if the required version changes. After updating, check the installed version, administrator interface, cron and statistics. The statistics history is not deleted by ordinary log cleanup.
 
-Disabling LogManager is not a request to delete statistics or archived logs. The supplied `uninstall.sh` disables the application and preserves files and data. For permanent removal, follow your instance's normal Nextcloud procedures and make an explicit, independently verified decision about data retention.
+Disabling LogManager is not a request to delete statistics or archived logs. For permanent removal, follow your instance's normal Nextcloud procedures and make an explicit, independently verified decision about data retention.
 
-## 4. Advanced deployment
+## 4. Alternative installation
 
-An administrator may use a compatible **signed** runtime TAR.GZ attached to an official GitHub release. Check its checksum and signature, deploy the folder named `hc_hclogmanager` into a configured app directory, set the correct ownership and use Nextcloud's normal app activation/update process. Do not modify the signed files or bypass integrity checks.
+If an official compatible package is provided with a GitHub release, follow the normal Nextcloud manual installation procedure. Do not modify official application files or disable integrity checks. For development on a test instance, consult [development and contributions](DEVELOPMENT.md).
 
-For supported Docker/NAS development deployments, review the complete source and installer first, back up your installation, then run from the project directory:
-
-```sh
-sudo sh install.sh
-```
-
-The installer detects the Nextcloud web/cron containers; an optional explicit web container name can be supplied. It stages the source, checks compatibility, backs up the old application code, verifies the copy and invokes the targeted native application update. It does not intentionally run a global Nextcloud upgrade, toggle maintenance mode or modify the log contents. This is a developer/administrator path, not a prerequisite for App Store users.
-
-[User guide](USER_GUIDE.md) · [Data and backups](03_DATA.md) · [Development and release](DEVELOPMENT.md)
+[User guide](USER_GUIDE.md) · [Data and backups](03_DATA.md) · [Development and contributions](DEVELOPMENT.md)

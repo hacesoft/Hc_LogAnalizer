@@ -30,7 +30,7 @@ Výsledek živého čištění uvádí cestu obnovy a délku původního snímku
 
 Nativní migrace zakládají vlastní tabulky ve stávající databázi Nextcloudu pro denní agregace a stav sběru. Autoritativním popisem schématu je [migrační kód](../../src/lib/Migration/). Poznámky a krátké popisky událostí jsou u počtů za den, kurzory a pozorování verzí pomáhají průběžnému sběru. Běžné čištění logu historii uchovává. Aplikace momentálně nemá samostatnou automatickou časovou retenci statistik. Databázi zálohujte v rámci standardních záloh Nextcloudu.
 
-Předvolby zobrazení (barvy, viditelnost úrovní a počítadla) patří jednotlivým správcům a ukládají se do uživatelské konfigurace Nextcloudu. Politika záloh je v aplikační konfiguraci společné správcům. Deaktivace nemaže data.
+Předvolby zobrazení (barvy, viditelnost úrovní, počítadla a formát data a času) patří jednotlivým správcům a ukládají se do uživatelské konfigurace Nextcloudu. Politika záloh je v aplikační konfiguraci společné správcům. Deaktivace nemaže data.
 
 ## Soukromí a bezpečnost
 

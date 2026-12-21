@@ -30,7 +30,7 @@ The live cleanup API returns the recovery location and snapshot size. For exact 
 
 The native migrations create application tables in the existing Nextcloud database for daily aggregates and collection state. The migration code in [src/lib/Migration](../../src/lib/Migration/) is authoritative for the database schema. Notes and short event labels are kept with daily counts; cursor and version observations support incremental collection. Ordinary log cleanup preserves this history. The application currently has no separate date-based automated deletion policy for statistics. Back up the database as part of your normal Nextcloud backup.
 
-Display preferences (colors, visible levels and counter display) belong to individual administrators and are stored in Nextcloud user configuration. The backup policy is stored in application configuration shared by administrators. Deactivation is not data deletion.
+Display preferences (colors, visible levels, counter display and date/time format) belong to individual administrators and are stored in Nextcloud user configuration. The backup policy is stored in application configuration shared by administrators. Deactivation is not data deletion.
 
 ## Privacy and security
 

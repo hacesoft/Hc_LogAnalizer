@@ -50,12 +50,12 @@ If the plan explicitly declines backup, use `--no-backup` (or still choose a new
 
 Preview / Náhled:
 ```sh
-python3 docs/tools/clean-log.py /path/to/nextcloud.log --app hc_stickynotes --level 3
+python3 docs/tools/clean-log.py /path/to/nextcloud.log --app example_app --level 3
 ```
 
 Backup is recommended, not required. Copy the SHA256 printed by preview; use the **same filters**. Suggested command with selective archive of removed lines:
 ```sh
-python3 docs/tools/clean-log.py /path/to/nextcloud.log --app hc_stickynotes --level 3 --writers-stopped --apply PREVIEW_SHA256 --backup /private/removed-notes-errors.jsonl.gz
+python3 docs/tools/clean-log.py /path/to/nextcloud.log --app example_app --level 3 --writers-stopped --apply PREVIEW_SHA256 --backup /private/removed-example-errors.jsonl.gz
 ```
 
 Without backup / Bez zálohy: use `--no-backup` instead of `--backup ...`. Do not resume writers until the command exits and you verify the result. The preview hash guards changes to the input, but the operator remains responsible for ensuring writers are stopped; it cannot detect every possible concurrent writer. The replacement preserves Unix owner/group and mode; ACL, file capabilities, extended attributes and nonlocal filesystems are not supported. Use on regular local files with ordinary Unix permissions only. A failed operation may leave a partial backup file; verify archive before relying on it. If the operation succeeds, the removed records are in the chosen gzip archive, if requested.
