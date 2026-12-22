@@ -2,6 +2,7 @@
 /** Regrese agregace, transakcí, přechodu inode a rotace záloh mimo Nextcloud.
  * Předpony: o objekt, a pole, s text, n číslo, h stream, b bool, m smíšený.
  * 2026-12-20 / 1.0.14: první verze; náhrada DB není integrační test DB serveru.
+ * 2026-12-21 / 1.0.23: plány údržby, selektivní zálohy, revize, rezervace a kalendář.
  */
 declare(strict_types=1);
 
@@ -26,9 +27,34 @@ namespace OCP {
         /** @return void Simulovaný zápis předvolby. */
         public function setAppValue($sApp,$sKey,$sValue) {$this->aApp[$sKey]=$sValue;}
     }
+    class IRequest {}
+    class User {
+        // -------------------------------------------------------------------
+        /** Náhrada účtu. @param string $sUid ID. @param bool $bEnabled Aktivita. */
+        public function __construct(private string $sUid, private bool $bEnabled=true) {}
+        // -------------------------------------------------------------------
+        /** Vrátí ID. @return string */
+        public function getUID(): string {return $this->sUid;}
+        // -------------------------------------------------------------------
+        /** Vrátí aktivitu. @return bool */
+        public function isEnabled(): bool {return $this->bEnabled;}
+    }
+    class IUserSession {
+        // -------------------------------------------------------------------
+        /** Testovací relace. @param User|null $oUser Účet. */
+        public function __construct(public ?User $oUser) {}
+        // -------------------------------------------------------------------
+        /** Aktuální účet. @return User|null */
+        public function getUser(): ?User {return $this->oUser;}
+    }
+    class IGroupManager {
+        // -------------------------------------------------------------------
+        /** Ověří správce. @param string $sUid ID. @return bool */
+        public function isAdmin(string $sUid): bool {return $sUid==='admin';}
+    }
     class IDBConnection {
         public array $aRows=[],$aBackup=[];
-        public bool $bFailState=false;
+        public bool $bFailState=false, $bFailMaintenance=false;
         /** @return \QB Testovací builder. */
         public function getQueryBuilder() {return new \QB($this);}
         /** @return void Simulovaný začátek transakce. */
@@ -39,11 +65,50 @@ namespace OCP {
         public function rollBack() {$this->aRows=$this->aBackup;}
     }
 }
+namespace OCP\AppFramework {
+    class Controller {
+        // -------------------------------------------------------------------
+        /** Konstruktor testovacího API. @param string $sApp ID. @param \OCP\IRequest $oRequest Požadavek. */
+        public function __construct(string $sApp, \OCP\IRequest $oRequest) {}
+    }
+}
+namespace OCP\AppFramework\Http {
+    class DataResponse {
+        public array $aHeaders=[];
+        // -------------------------------------------------------------------
+        /** Testovací odpověď. @param array $aData Data. @param int $nStatus Stav. */
+        public function __construct(public array $aData,public int $nStatus=200) {}
+        // -------------------------------------------------------------------
+        /** Zachytí hlavičku. @param string $sName Název. @param string $sValue Hodnota. @return void */
+        public function addHeader(string $sName,string $sValue): void {$this->aHeaders[$sName]=$sValue;}
+    }
+}
+namespace OCP\AppFramework\Utility {
+    class ITimeFactory {
+        // -------------------------------------------------------------------
+        /** Testovací čas. @param int $nNow Okamžik. */
+        public function __construct(private int $nNow) {}
+        // -------------------------------------------------------------------
+        /** Vrátí čas. @return int */
+        public function getTime(): int {return $this->nNow;}
+    }
+}
+namespace OCA\HcHclogmanager\AppInfo {
+    class Application { const APP_ID='hc_hclogmanager'; }
+}
 namespace {
     use OCA\HcHclogmanager\Service\Statistics;
     use OCA\HcHclogmanager\Service\CleanupPolicy;
     require __DIR__.'/../src/lib/Service/Statistics.php';
     require __DIR__.'/../src/lib/Service/CleanupPolicy.php';
+    require __DIR__.'/../src/lib/Service/LogReader.php';
+    require __DIR__.'/../src/lib/Service/LogCleanup.php';
+    require __DIR__.'/../src/lib/Service/MaintenanceSchedule.php';
+    require __DIR__.'/../src/lib/Service/MaintenancePlans.php';
+    require __DIR__.'/../src/lib/Controller/MaintenanceController.php';
+    use OCA\HcHclogmanager\Service\MaintenanceSchedule;
+    use OCA\HcHclogmanager\Service\MaintenancePlans;
+    use OCA\HcHclogmanager\Service\LogCleanup;
 
     final class Result {
         /** @param array $aRows Výsledek. */
@@ -106,6 +171,7 @@ namespace {
         /** @return int Počet změněných řádků. */
         public function executeStatement() {
             if ($this->sTable==='hc_hclog_stat_state' && $this->oDb->bFailState) throw new \RuntimeException('simulated DB failure');
+            if ($this->sTable==='hc_hclog_maintenance' && $this->oDb->bFailMaintenance) throw new \RuntimeException('simulated reservation failure');
             if ($this->sType==='insert') {
                 $mKey=$this->aValues['day']??$this->aValues['id'];
                 $aDefaults=$this->sTable==='hc_hclog_stat_day'?['l0'=>0,'l1'=>0,'l2'=>0,'l3'=>0,'l4'=>0,'note'=>null,'events'=>null]:[];
@@ -217,4 +283,120 @@ namespace {
     fnCheck($aRetained['recoveryPruned']===1,'old clean recovery removed');
     fnCheck(is_file($sDir.'/.hc-clean-'.str_repeat('0',23).'9/original.log'),'changed recovery preserved');
     echo "PASS: statistics UTC, repeated and identical rows, notes, automatic events, observed versions, rollback, replacement, late recovery, rotation, partial line, managed backup retention and recovery protection\n";
+    // Plány používají jiný testovací log a prázdnou DB; nikdy skutečná data.
+    $sPlanDir = sys_get_temp_dir().'/hc-plan-test-'.bin2hex(random_bytes(6)); mkdir($sPlanDir,0700);
+    $sPlanPath = $sPlanDir.'/nextcloud.log';
+    try {
+        $oPlanDb = new \OCP\IDBConnection();
+        $oPlanConfig = new \OCP\IConfig($sPlanDir);
+        $oPlanStats = new Statistics($oPlanDb,$oPlanConfig,new \OCP\App\IAppManager());
+        $oPlanPolicy = new CleanupPolicy($oPlanConfig);
+        $oPlans = new MaintenancePlans($oPlanDb,$oPlanStats,$oPlanPolicy);
+        $sInfoRecord = fnLine('2026-12-21T00:00:00Z',1);
+        $sErrorRecord = fnLine('2026-12-21T00:00:00Z',3);
+        $sUnclearRecord = "invalid\n";
+        $sOriginal = $sInfoRecord.$sErrorRecord.$sUnclearRecord;
+        file_put_contents($sPlanPath,$sOriginal);
+        $nNow = strtotime('2026-12-21T00:00:00Z');
+        $aValues = ['name'=>'Weekly info','enabled'=>true,'levels'=>[1],'action'=>'backup','frequency'=>'weekly','weekday'=>1,'time'=>'03:00','timezone'=>'Europe/Prague'];
+        $aValues = MaintenanceSchedule::validate($aValues);
+        $nDue = strtotime('2026-12-21T02:00:00Z');
+        fnCheck(MaintenanceSchedule::next($aValues,$nNow)===$nDue,'local weekly term');
+        fnCheck(MaintenanceSchedule::next($aValues,$nDue)===strtotime('2026-12-28T02:00:00Z'),'strict next term');
+        $aDst = array_replace($aValues,['frequency'=>'daily','time'=>'02:30']);
+        $nSpring=MaintenanceSchedule::next($aDst,strtotime('2027-03-28T00:00:00Z'));
+        fnCheck($nSpring===strtotime('2027-03-28T01:30:00Z'),'DST skipped hour shifts forward');
+        $nFall=MaintenanceSchedule::next($aDst,strtotime('2027-10-31T00:00:00Z')-3600);
+        fnCheck(in_array($nFall,[strtotime('2027-10-31T00:30:00Z'),strtotime('2027-10-31T01:30:00Z')],true),'DST repeated hour one candidate');
+        fnCheck(MaintenanceSchedule::next($aDst,$nFall)===strtotime('2027-11-01T01:30:00Z'),'no duplicate during DST fallback');
+        foreach ([['levels'=>[]],['levels'=>['1']],['levels'=>[5]],['time'=>'24:00'],['timezone'=>'+02:00'],['action'=>'all'],['enabled'=>'true'],['weekday'=>0],['path'=>'/tmp/fake']] as $aBad)
+            try { MaintenanceSchedule::validate(array_replace($aValues,$aBad)); fnCheck(false,'invalid plan accepted'); } catch (\InvalidArgumentException $oError) {}
+        fnCheck($oPlans->get()['plans']===[],'installation has no automatic actions');
+        $oSession = new \OCP\IUserSession(new \OCP\User('user'));
+        $oController = new \OCA\HcHclogmanager\Controller\MaintenanceController(new \OCP\IRequest(),$oSession,new \OCP\IGroupManager(),$oPlans,new \OCP\AppFramework\Utility\ITimeFactory($nNow));
+        fnCheck($oController->plans()->nStatus===403 && $oController->save('',0,$aValues,true)->nStatus===403 && $oController->remove('fake',1)->nStatus===403,'ordinary account cannot read or modify global maintenance');
+        $oSession->oUser = new \OCP\User('admin',false);
+        fnCheck($oController->save('',0,$aValues,true)->nStatus===403,'disabled admin cannot modify plans');
+        $oSession->oUser = new \OCP\User('admin');
+        fnCheck($oController->plans()->nStatus===200 && $oController->plans()->aHeaders['Cache-Control']==='no-store, private','admin read and no-store');
+        fnCheck($oController->save('',0,array_replace($aValues,['action'=>'delete']),false)->nStatus===400,'controller rejects unconfirmed deletion');
+        fnCheck($oPlans->get()['plans']===[],'permission tests did not create plan');
+
+        try { $oPlans->save('',0,array_replace($aValues,['action'=>'delete']),false,$nNow); fnCheck(false,'unconfirmed destructive plan'); } catch (\InvalidArgumentException $oError) {}
+        $aBackup = $oPlans->save('',0,$aValues,false,$nNow)['plans'][0];
+        $oPlans->save('',0,array_replace($aValues,['name'=>'Weekly empty delete','action'=>'delete','levels'=>[4]]),true,$nNow);
+        $oPlans->save('',0,array_replace($aValues,['name'=>'Disabled','enabled'=>false,'action'=>'backup_delete']),false,$nNow);
+        fnCheck(count($oPlans->get()['plans'])===3 && $oPlans->get()['plans'][2]['next']===0,'multiple plans independent and disabled');
+        $oPlans->run($nDue-1);
+        fnCheck($oPlans->get()['plans'][0]['last']===null && glob($sPlanDir.'/.hc-clean-*')===[],'nothing before due');
+        $oPlanDb->bFailMaintenance=true;
+        try {$oPlans->run($nDue); fnCheck(false,'reservation failure accepted');} catch (\RuntimeException $oError) {fnCheck($oError->getMessage()==='simulated reservation failure','reservation error');}
+        $oPlanDb->bFailMaintenance=false;
+        fnCheck(file_get_contents($sPlanPath)===$sOriginal && glob($sPlanDir.'/.hc-clean-*')===[],'failed reservation no I/O');
+        $oPlans->run($nDue);
+        $aDone = $oPlans->get()['plans'][0];
+        fnCheck($aDone['last']['status']==='ok' && $aDone['last']['matched']===1 && $aDone['last']['removed']===0 && $aDone['last']['skipped']===1,'selective backup successful');
+        fnCheck($aDone['next']===strtotime('2026-12-28T02:00:00Z') && $aDone['revision']>$aBackup['revision'],'persisted next and revision');
+        $sSaved = $sPlanDir.'/'.$aDone['last']['backup'];
+        fnCheck(file_get_contents($sSaved)===$sInfoRecord && file_get_contents($sPlanPath)===$sOriginal,'backup preserves exact active log and selected raw bytes');
+        fnCheck((fileperms($sSaved)&0777)===0600 && is_file(dirname($sSaved).'/complete.json'),'managed private backup');
+        fnCheck($oPlans->get()['plans'][1]['last']===null,'only one due plan per tick, backup first');
+        try {$oPlans->remove($aDone['id'],$aBackup['revision']);fnCheck(false,'stale revision accepted');} catch (\RuntimeException $oError) {}
+        $oPlans->run($nDue);
+        $aEmpty = $oPlans->get()['plans'][1];
+        fnCheck($aEmpty['last']['status']==='ok' && $aEmpty['last']['removed']===0 && $aEmpty['values']['enabled'],'no matches succeeds without rewriting');
+        $oPlans->run($nDue);
+        fnCheck(count(glob($sPlanDir.'/.hc-clean-*'))===1 && $oPlans->get()['plans'][0]['revision']===$aDone['revision'],'no duplicate due run');
+        // Odebrání jen plánu, nikoli jeho záloh.
+        $oPlans->remove($aDone['id'],$aDone['revision']);
+        fnCheck(is_file($sSaved) && count($oPlans->get()['plans'])===2,'plan removal keeps backup');
+        // Před neúplným logem se plán pozastaví; další cron nepokračuje.
+        file_put_contents($sPlanPath,'{"level":',FILE_APPEND);
+        $aIncomplete = $oPlans->save('',0,array_replace($aValues,['name'=>'Incomplete','action'=>'backup_delete']),true,$nDue)['plans'][2];
+        $nFailDue = $aIncomplete['next'];
+        // Druhý plán je také splatný, ale kombinované záloha/mazání má přednost.
+        $oPlans->run($nFailDue);
+        $aFailed = $oPlans->get()['plans'][2];
+        fnCheck($aFailed['last']['status']==='failed' && !$aFailed['values']['enabled'] && $aFailed['next']===0,'failed backup+delete pauses');
+        fnCheck(file_get_contents($sPlanPath)===$sOriginal.'{"level":','failed action leaves log unchanged');
+        // Simulovaný pád po rezervaci – nikdy se neopakuje bez rozhodnutí správce.
+        $aState = json_decode($oPlanDb->aRows['hc_hclog_maintenance'][1]['payload'],true);
+        $aState[1]['values']['enabled']=true; $aState[1]['next']=$nFailDue+60;
+        $aState[1]['last']=['status'=>'running','scheduled'=>$nFailDue,'started'=>$nFailDue];
+        $oPlanDb->aRows['hc_hclog_maintenance'][1]['payload']=json_encode($aState);
+        $oPlans->run($nFailDue);
+        $aInterrupted = $oPlans->get()['plans'][1];
+        fnCheck($aInterrupted['last']['status']==='interrupted' && !$aInterrupted['values']['enabled'],'abandoned reservation paused');
+        // Skutečná publikace je testována jen tam, kde souborový systém podporuje hardlinky.
+        file_put_contents($sPlanPath,$sOriginal);
+        if (@link($sPlanPath,$sPlanDir.'/probe')) {
+            unlink($sPlanDir.'/probe');
+            $oNativeDb = new \OCP\IDBConnection();
+            $oNativeStats = new Statistics($oNativeDb,$oPlanConfig,new \OCP\App\IAppManager());
+            $oNative = new MaintenancePlans($oNativeDb,$oNativeStats,$oPlanPolicy);
+            $oNative->save('',0,array_replace($aValues,['action'=>'backup_delete']),true,$nNow);
+            $oNative->run($nDue);
+            $aNative = $oNative->get()['plans'][0]['last'];
+            fnCheck($aNative['status']==='ok' && $aNative['removed']===1 && $aNative['backup']!==null,'native backup then delete');
+            fnCheck(file_get_contents($sPlanPath)===$sErrorRecord.$sUnclearRecord && file_get_contents($sPlanDir.'/'.$aNative['backup'])===$sInfoRecord,'native exact backup and kept log');
+            fnCheck($oNativeStats->history('2026-12-21','2026-12-21')['days']['2026-12-21']['counts']===[0,1,0,1,0],'statistics survive automatic cleanup');
+            $oNative->save('',0,array_replace($aValues,['action'=>'delete','levels'=>[3]]),true,$nNow);
+            $oNative->run($nDue);
+            $aNative = $oNative->get()['plans'][1]['last'];
+            fnCheck($aNative['status']==='ok' && $aNative['removed']===1 && $aNative['backup']===null && file_get_contents($sPlanPath)===$sUnclearRecord,'native delete only');
+            echo "PASS: scheduled native backup then delete and delete only\n";
+        } else {
+            echo "NOT_RUN: scheduled native deletion (hardlinks unsupported)\n";
+        }
+        echo "PASS: maintenance schedule, DST, administrator permission, validation and confirmation, plan CRUD/revisions, reservation failure, selective backup, one due per tick, interrupted/failed pause, no duplicate execution\n";
+    } finally {
+        foreach (glob($sPlanDir.'/.hc-clean-*') as $sSub) {
+            foreach (glob($sSub.'/*') as $sFile) unlink($sFile);
+            rmdir($sSub);
+        }
+        foreach (glob($sPlanDir.'/*') as $sFile) unlink($sFile);
+        @unlink($sPlanDir.'/.hc-log-statistics.lock');
+        rmdir($sPlanDir);
+    }
+
 }

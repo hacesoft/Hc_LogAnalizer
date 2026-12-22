@@ -3,6 +3,7 @@
  * Výstupní brána NTFY: pouze pevné lokalizované texty, úrovně a agregované počty.
  * Předpony: a pole, n číslo, s řetězec, o objekt, fn funkce, b bool.
  * 2026-12-21 / 1.0.18: první verze.
+ * 2026-12-22 / 1.0.24: společný formát zpráv.
  */
 declare(strict_types=1);
 namespace OCA\HcHclogmanager\Service;
@@ -28,60 +29,7 @@ final class NtfyPublisher {
      * @return array JSON veřejné zprávy.
      */
     public static function payload(array $aSettings, string $sKind, array $aCounts, callable $fnTranslate): array {
-        if (!in_array($sKind, ['test', 'batch', 'daily', 'alarm'], true)
-            || !array_is_list($aCounts) || count($aCounts) !== 5) {
-            throw new \InvalidArgumentException('Invalid notification settings.');
-        }
-        foreach ($aCounts as $nCount) {
-            if (!is_int($nCount) || $nCount < 0) {
-                throw new \InvalidArgumentException('Invalid notification settings.');
-            }
-        }
-        $aLabels = ['Debug', 'Info', 'Warning', 'Error', 'Fatal'];
-        $aIcons = ['⚪', '🔵', '🟡', '🔴', '🟣'];
-        $aSafe = [0, 0, 0, 0, 0];
-        $aLines = [];
-        foreach ($aSettings['levels'] as $nLevel) {
-            $aSafe[$nLevel] = $aCounts[$nLevel];
-            if ($sKind === 'daily' || $aCounts[$nLevel] > 0) {
-                $aLines[] = $aIcons[$nLevel] . ' ' . $fnTranslate($aLabels[$nLevel]) . ': ' . $aCounts[$nLevel];
-            }
-        }
-        $nTotal = array_sum($aSafe);
-        $aTitles = [
-            'test' => 'Nextcloud · Test notification',
-            'batch' => 'Nextcloud · New log entries',
-            'daily' => 'Nextcloud · Daily report',
-            'alarm' => 'Nextcloud · Log volume alarm',
-        ];
-        $nPriority = match (true) {
-            $sKind === 'alarm' => 5,
-            $sKind === 'test' || $sKind === 'daily' => 3,
-            $aSafe[4] > 0 => 5,
-            $aSafe[3] > 0 => 4,
-            $aSafe[2] > 0 => 3,
-            default => 2,
-        };
-        $aTags = match (true) {
-            $sKind === 'test' => ['white_check_mark'],
-            $sKind === 'alarm' => ['rotating_light'],
-            $sKind === 'daily' => ['bar_chart'],
-            $aSafe[4] > 0 => ['rotating_light'],
-            $aSafe[3] > 0 => ['x'],
-            $aSafe[2] > 0 => ['warning'],
-            default => ['bell'],
-        };
-        $sMessage = $sKind === 'test'
-            ? $fnTranslate('Hc LogManager notification test.')
-            : $fnTranslate('Total') . ': ' . $nTotal . "\n\n" . implode("\n", $aLines)
-                . "\n\n" . $fnTranslate('Review in Hc LogManager.');
-        return [
-            'topic' => $aSettings['topic'],
-            'title' => $fnTranslate($aTitles[$sKind]),
-            'message' => $sMessage,
-            'priority' => $nPriority,
-            'tags' => $aTags,
-        ];
+        return ['topic' => $aSettings['topic']] + NotificationMessage::format($aSettings, $sKind, $aCounts, $fnTranslate);
     }
 
 

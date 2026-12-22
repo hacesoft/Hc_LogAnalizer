@@ -1,8 +1,9 @@
 <?php
 /**
- * Časově citlivý cron NTFY; nezávislý na otevření prohlížeče.
+ * Časově citlivý cron NTFY a nativních notifikací; nezávislý na otevření prohlížeče.
  * Předpony: o objekt; argument je povinný parametr frameworku.
  * 2026-12-21 / 1.0.18: první verze.
+ * 2026-12-22 / 1.0.24: společný cron obou kanálů.
  */
 declare(strict_types=1);
 namespace OCA\HcHclogmanager\BackgroundJob;

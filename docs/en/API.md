@@ -28,6 +28,14 @@ Cleanup accepts `scope` (`levels`, `selected`, `filtered` or `all`), matching `l
 
 Responses have no-store/private cache control on the data endpoints. Invalid inputs return 400, forbidden access 403, and conflicts/unavailable data can return 409. Nextcloud's own authentication and CSRF middleware may reject requests before the application. This reference is descriptive; code remains authoritative.
 
+## Global maintenance plans
+
+- GET `/api/maintenance-plans`: all plans and maximum count.
+- PUT `/api/maintenance-plans`: `id` (empty for create), `revision` (0 for create), complete `values`, `confirmed` boolean.
+- POST `/api/maintenance-plans/remove`: `id`, `revision`; removes only configuration.
+
+The complete values include `name`, `enabled` (boolean), `levels` (nonempty integer array 0–4), `action` (`backup`, `delete`, `backup_delete`), `frequency` (`daily`, `weekly`), `weekday` (integer 1–7, Monday–Sunday), `time` (HH:mm), and `timezone` (IANA ID). Enabling a destructive plan requires explicit confirmation. Do not fabricate it to bypass the UI. Plans include a server-issued ID, revision, next Unix timestamp (0 when paused) and last execution result (or null). The revision changes on execution as well as configuration changes; a stale edit/removal returns 409. No endpoint runs a plan immediately; Nextcloud cron reserves and executes the due term. See [scheduled maintenance](USER_GUIDE.md#6-scheduled-maintenance).
+
 ## Personal NTFY
 
 - GET `/api/notifications`: own settings and state, token presence only.
@@ -35,3 +43,11 @@ Responses have no-store/private cache control on the data endpoints. Invalid inp
 - POST `/api/notifications/test`: no parameters; test saved destination; `ok` indicates HTTP acceptance.
 
 See [NTFY operation](NTFY.md). UID comes from the authenticated session, never the client.
+
+## Personal native Nextcloud notifications
+
+- GET `/api/native-notifications`: own settings and delivery state.
+- PUT `/api/native-notifications`: `values` (complete form), same scheduling/severity/alarm fields as NTFY, without `server`, `url`, `topic` or `allowLocal`; no token.
+- POST `/api/native-notifications/test`: no parameters; sends fixed text to the authenticated administrator's bell, also while disabled. `ok` indicates native API acceptance.
+
+These endpoints require an active administrator and the normal Nextcloud CSRF protection. No client-supplied recipient is accepted. Native and NTFY state are independent.

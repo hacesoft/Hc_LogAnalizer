@@ -4,6 +4,7 @@
  * Předpony: a pole, s řetězec, o objekt, b bool, n číslo.
  * 2026-12-21 / 1.0.19: zachytí chybu vsprintf při nepárovém znaku procenta.
  * 2026-12-21 / 1.0.20: kontrola nových prvků formátu času.
+ * 2026-12-22 / 1.0.24: kontrola nativního formuláře.
  */
 declare(strict_types=1);
 
@@ -85,7 +86,7 @@ namespace {
         $oLocalization = new TemplateLocalization($aTranslations);
         foreach ([true,false] as $bCoreEnabled) {
             $sHtml = $oLocalization->render($sSrc.'/templates/main.php', $bCoreEnabled);
-            foreach (['hc-log-ntfy-increase','hc-log-ntfy-test','hc-log-stat-load','hc-log-time-format','hc-log-time-zone','hc-log-time-preview'] as $sId) {
+            foreach (['hc-log-ntfy-increase','hc-log-ntfy-test','hc-log-native-test','hc-log-native-increase','hc-log-stat-load','hc-log-time-format','hc-log-time-zone','hc-log-time-preview'] as $sId) {
                 if (!str_contains($sHtml, 'id="'.$sId.'"')) {
                     throw new RuntimeException(basename($sCatalog).': incomplete template, missing '.$sId);
                 }

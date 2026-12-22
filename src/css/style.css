@@ -1,5 +1,6 @@
 /* 2026-12-18 / 1.0.8: samostatný řádek časového rozsahu.
- * 2026-12-21 / 1.0.22: rozlišení souvisejících ID aplikací. */
+ * 2026-12-21 / 1.0.22: rozlišení souvisejících ID aplikací.
+ * 2026-12-21 / 1.0.23: responzivní plány údržby. */
 /* Rozložení protokolu a detailu. Předpony: žádné.
  * 2026-12-18 / 1.0.0: první verze.
  * 2026-12-18 / 1.0.2: celoplošné rozložení, posuvné menu a barvy úrovní.
@@ -199,3 +200,25 @@
 @container(max-width:580px){.hc-log-ntfy-grid,.hc-log-ntfy-alarm-options{grid-template-columns:minmax(0,1fr)}}
 
 #hc-logmanager .hc-log-related-apps{display:block;font-size:.85em;font-weight:600;overflow-wrap:anywhere}
+
+.hc-log-maintenance-fields{display:grid;gap:10px}
+.hc-log-maintenance-fields>label:not(.hc-log-checkbox),.hc-log-maintenance-grid>label{display:grid;gap:4px;min-width:0}
+.hc-log-maintenance-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.hc-log-maintenance-grid input,.hc-log-maintenance-grid select{width:100%;margin:0;min-width:0;box-sizing:border-box}
+.hc-log-maintenance-zone{grid-column:1/-1}
+.hc-log-maintenance-levels,.hc-log-maintenance-actions,.hc-log-maintenance-chips{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}
+.hc-log-maintenance-levels .hc-log-checkbox{min-height:28px}
+.hc-log-maintenance-list{display:grid;gap:9px}
+.hc-log-maintenance-card{border:1px solid var(--color-border);border-radius:8px;padding:12px;display:grid;gap:8px;min-width:0}
+.hc-log-maintenance-head{display:flex;justify-content:space-between;align-items:center;gap:10px;overflow-wrap:anywhere}
+.hc-log-maintenance-head>strong{font-size:15px;min-width:0}
+.hc-log-maintenance-state{white-space:nowrap;font-size:12px;background:var(--color-background-hover);padding:3px 8px;border-radius:12px}
+.hc-log-maintenance-state.is-active{font-weight:650;color:var(--color-success,#278a55)}
+.hc-log-maintenance-chips{gap:4px}
+.hc-log-maintenance-chips span{padding:3px 7px;border-radius:6px;font-size:12px;font-weight:650}
+.hc-log-maintenance-details{display:grid;gap:4px}
+.hc-log-maintenance-details>div{display:grid;grid-template-columns:minmax(90px,1fr) minmax(0,2fr);gap:8px;overflow-wrap:anywhere}
+.hc-log-maintenance-details>div>span{color:var(--color-text-maxcontrast)}
+.hc-log-maintenance-details>div>strong{font-weight:500;min-width:0;overflow-wrap:anywhere}
+#hc-log-maintenance-status:empty{display:none}
+@container(max-width:480px){.hc-log-maintenance-grid{grid-template-columns:minmax(0,1fr)}.hc-log-maintenance-details>div{grid-template-columns:minmax(0,1fr);gap:2px}}

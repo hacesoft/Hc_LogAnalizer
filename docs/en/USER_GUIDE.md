@@ -56,7 +56,23 @@ Use **Settings → Delete log** or the Delete contextual action. Choose one scop
 
 Cleaning is experimental and can race external writers. An original recovery file is retained even without the optional removed-entry backup; check the result and recovery path. Do not retry blindly after an interrupted operation. For details of backup retention, limits and recovery read [data and backups](03_DATA.md) and [cleanup and recovery](../CLEANUP.md). The offline workflow requires all writers to be stopped.
 
-## 6. Troubleshooting
+## 6. Scheduled maintenance
+
+Open **Settings → Maintenance plans → Add plan**. The plans are global to the Nextcloud installation, visible to and editable by actual Nextcloud administrators. They are not per-account display preferences. An installation or upgrade creates no enabled plans.
+
+1. Choose a descriptive name and one or more severity levels (Debug, Info, Warning, Error, Fatal).
+2. Choose the action: **Backup only** copies matching complete records without changing the active log; **Delete only** removes matching records without a separate removed-record backup; **Backup then delete** creates the selective backup before publishing the replacement log. No records are deleted if the required backup cannot be prepared successfully.
+3. Choose daily or weekly frequency, a weekday for weekly schedules, the time and IANA time zone (for example `Europe/Prague` or `UTC`). The browser suggests its own time zone for new plans.
+4. Enable the plan. If it deletes records, explicitly acknowledge the automatic deletion scope and backup choice. Saving changes only the configuration; it does not immediately execute the plan.
+5. The plan card shows its status, next run, last result, counts and any relative backup/recovery paths. Refresh to see the current server state. Edit to pause, resume or change a plan; removing a plan does not remove any log data or backups.
+
+For example, configure an Info-only plan for Sunday at 03:00 with Backup then delete, while a second plan backs up Error and Fatal records on Friday at 19:00 without removing them. Up to 20 plans are supported, and their selected severity levels may overlap. Use different times if a particular ordering matters. Plans due at the same instant are processed in the order backup only, backup then delete, delete only; only one due plan is handled in a cron execution. With overlapping schedules the later plan sees the log as it exists at its actual execution time.
+
+**Scope and timing.** Each plan applies to the selected levels in the entire active log at execution, across all apps and ages, independent of the currently displayed filters. Unreadable records are preserved; an incomplete last record aborts the operation. Backup-only runs copy all matching entries still present; they are not incremental, so successive backups can repeat entries. No empty backup file is retained when nothing matches. The same 64 MiB snapshot limit as live cleanup applies. In a regular Nextcloud cron setup the maintenance job checks plans with a minimum interval of one minute; the actual background-job cadence and server load determine execution time. It does not depend on an open browser. If a scheduled time was missed, a due plan is executed once on a later cron run and then scheduled for its next future slot, not once for every missed occurrence. Saving an enabled plan schedules its first future slot. Local daylight-saving gaps shift forward; a repeated local hour is not scheduled twice.
+
+**Safety and retention.** Executions are serialized with manual cleanup and statistics collection. Each run is reserved in the database before touching the files. If a run fails, is interrupted or requires review, the plan pauses; resolve the problem and explicitly enable it again. A crash after reservation is treated as an interrupted run and is not automatically repeated. If the application lock is busy before reservation, the plan remains due. Live deletion remains experimental because external log writers need not honor its lock. Original recovery snapshots protect concurrent writes; examine recovery paths and [cleanup and recovery](../CLEANUP.md) before further deletion. All scheduled backups count towards the same global backup retention setting as manual backups. Delete-only still retains the original recovery snapshot initially. Daily history and aggregate notification counters are preserved by the same collection/replacement mechanism as manual cleanup. See [data and backups](03_DATA.md) for retention and privacy.
+
+## 7. Troubleshooting
 
 - Missing navigation/widget: sign in as an actual Nextcloud administrator; check that app and Core are enabled and compatible.
 - File not available: verify the configured path, logging type and file permissions on the server. Do not expose the directory over HTTP.
@@ -71,3 +87,5 @@ On desktop, the Delete log tab groups the scope and backup settings side by side
 ## NTFY notifications
 
 Settings → NTFY notifications provides opt-in personal administrator profiles, testing, batching, daily summaries and volume alarms. See the [complete NTFY guide](NTFY.md).
+
+**Settings → Nextcloud notifications** offers the same scheduling, severity selection and alarms independently, directly in your Nextcloud bell. No external server or token is needed. See [native notifications](NTFY.md#native-nextcloud-notifications-since-1024).

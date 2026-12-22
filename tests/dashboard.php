@@ -5,6 +5,7 @@
  * Předpony: o objekt, a pole, s řetězec, n číslo, b bool, m smíšený typ.
  * 2026-12-20 / 1.0.11: první verze.
  */
+// 2026-12-22 / 1.0.24: kontrola registrace nativního notifikátoru.
 declare(strict_types=1);
 
 namespace OCP {
@@ -107,10 +108,15 @@ namespace OCP\AppFramework\Bootstrap {
     }
     class IRegistrationContext {
         public array $aWidgets = [];
+        public array $aNotifiers = [];
 
         // -------------------------------------------------------------------
         /** @param string $sClass Widget. @return void Zapamatuje registraci. */
         public function registerDashboardWidget(string $sClass): void { $this->aWidgets[]=$sClass; }
+
+        // -------------------------------------------------------------------
+        /** @param string $sClass Notifikátor. @return void Zapamatuje registraci. */
+        public function registerNotifierService(string $sClass): void { $this->aNotifiers[]=$sClass; }
     }
     class IBootContext {}
 }
@@ -156,6 +162,7 @@ namespace {
         $oContext=new \OCP\AppFramework\Bootstrap\IRegistrationContext();
         (new Application())->register($oContext);
         fnCheck($oContext->aWidgets === [LogManagerWidget::class],'widget registration');
+        fnCheck($oContext->aNotifiers === [\OCA\HcHclogmanager\Notification\Notifier::class],'notifier registration');
         $oUser = new class {
             // -------------------------------------------------------------------
             /** Vrátí UID běžného účtu. @return string UID. */

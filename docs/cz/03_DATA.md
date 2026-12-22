@@ -14,6 +14,8 @@ Otevřete **Nastavení → Mazání logu → Globální nastavení záloh**. Tat
 
 Přepínače zálohování pro konkrétní operaci umožňují změnit výchozí volbu. Příklad: při limitu pět se po dokončení šesté způsobilé zálohy smaže **nejstarší** způsobilá záloha, nikoli nová. Snížení limitu může ihned odstranit starší spravované zálohy. Retence se také spouští po úspěšném živém čištění a během úlohy statistik na pozadí. Vypnutí výchozí zálohy samo o sobě nevymaže všechny dřívější zálohy.
 
+Plánovaná údržba používá výslovně zvolenou variantu akce v každém plánu. Pouhé zálohy i zálohy před mazáním sdílejí stejnou globální retenci. Viz [plánovaná údržba](UZIVATELSKA_PRIRUCKA.md#6-plánovaná-údržba).
+
 ## Tři různé druhy souborů
 
 | Druh | Umístění a účel | Uchování |
@@ -28,7 +30,7 @@ Výsledek živého čištění uvádí cestu obnovy a délku původního snímku
 
 ## Trvalé statistiky a osobní předvolby
 
-Nativní migrace zakládají vlastní tabulky ve stávající databázi Nextcloudu pro denní agregace a stav sběru. Autoritativním popisem schématu je [migrační kód](../../src/lib/Migration/). Poznámky a krátké popisky událostí jsou u počtů za den, kurzory a pozorování verzí pomáhají průběžnému sběru. Běžné čištění logu historii uchovává. Aplikace momentálně nemá samostatnou automatickou časovou retenci statistik. Databázi zálohujte v rámci standardních záloh Nextcloudu.
+Nativní migrace zakládají vlastní tabulky ve stávající databázi Nextcloudu pro denní agregace, stav sběru a globální plány údržby s výsledky posledního běhu. Autoritativním popisem schématu je [migrační kód](../../src/lib/Migration/). Poznámky a krátké popisky událostí jsou u počtů za den, kurzory a pozorování verzí pomáhají průběžnému sběru. Běžné čištění logu historii uchovává. Aplikace momentálně nemá samostatnou automatickou časovou retenci statistik. Databázi zálohujte v rámci standardních záloh Nextcloudu.
 
 Předvolby zobrazení (barvy, viditelnost úrovní, počítadla a formát data a času) patří jednotlivým správcům a ukládají se do uživatelské konfigurace Nextcloudu. Politika záloh je v aplikační konfiguraci společné správcům. Deaktivace nemaže data.
 

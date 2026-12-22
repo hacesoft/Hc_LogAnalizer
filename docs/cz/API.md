@@ -28,6 +28,14 @@ Historie vrací `days` podle UTC dat; každý den má `counts` v pořadí úrovn
 
 Datové endpointy používají cache-control no-store/private. Neplatné vstupy vracejí 400, zakázaný přístup 403 a konflikt nebo nedostupná data mohou vrátit 409. Middleware Nextcloudu může požadavek odmítnout dříve. Tato reference je popisná, autoritou zůstává kód.
 
+## Globální plány údržby
+
+- GET `/api/maintenance-plans`: všechny plány a maximální počet.
+- PUT `/api/maintenance-plans`: `id` (prázdné při vytvoření), `revision` (0 při vytvoření), úplné `values`, boolean `confirmed`.
+- POST `/api/maintenance-plans/remove`: `id`, `revision`; odstraní pouze konfiguraci.
+
+Úplné hodnoty obsahují `name`, `enabled` (boolean), `levels` (neprázdné pole celých čísel 0–4), `action` (`backup`, `delete`, `backup_delete`), `frequency` (`daily`, `weekly`), `weekday` (celé číslo 1–7, pondělí–neděle), `time` (HH:mm) a `timezone` (IANA ID). Aktivace mazacího plánu vyžaduje výslovné potvrzení. Nevytvářejte falešné potvrzení k obcházení rozhraní. Plán obsahuje serverem přidělené ID, revizi, příští Unix čas (0 při pozastavení) a stav posledního běhu (nebo null). Revize se mění rovněž při běhu plánu; zastaralá úprava či odstranění vrátí 409. Žádný koncový bod nespouští plán okamžitě; Nextcloud cron rezervuje a vykoná splatný termín. Viz [plánovaná údržba](UZIVATELSKA_PRIRUCKA.md#6-plánovaná-údržba).
+
 ## Osobní NTFY
 
 - GET `/api/notifications`: vlastní nastavení a stav, pouze příznak uloženého tokenu.
@@ -35,3 +43,11 @@ Datové endpointy používají cache-control no-store/private. Neplatné vstupy 
 - POST `/api/notifications/test`: bez parametrů, test uloženého cíle, výsledek `ok` znamená HTTP přijetí.
 
 Viz [mechanismus NTFY](NTFY.md). UID vždy určuje relace, nikoli klient.
+
+## Osobní nativní notifikace Nextcloudu
+
+- GET `/api/native-notifications`: vlastní nastavení a stav doručování.
+- PUT `/api/native-notifications`: `values` (celý formulář), stejná pole úrovní, časování a alarmu jako u NTFY, bez `server`, `url`, `topic` a `allowLocal`; bez tokenu.
+- POST `/api/native-notifications/test`: bez parametrů; odešle pevný text do zvonečku přihlášeného správce i při vypnutém sledování. `ok` znamená přijetí nativním API.
+
+Rozhraní vyžaduje aktivního správce a standardní ochranu Nextcloudu proti CSRF. Příjemce nelze zadat z klienta. Stav NTFY a nativních notifikací je oddělený.

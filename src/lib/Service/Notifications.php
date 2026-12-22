@@ -3,6 +3,7 @@
  * Osobní profily správců, šifrovaný token, stav a periodické doručování.
  * Předpony: a pole, n číslo, s řetězec, b bool, o objekt, h stream, fn funkce.
  * 2026-12-21 / 1.0.18: první verze.
+ * 2026-12-22 / 1.0.24: samostatné profily a doručení do zvonečku.
  */
 declare(strict_types=1);
 namespace OCA\HcHclogmanager\Service;
@@ -15,7 +16,7 @@ use OCP\Security\ICrypto;
 
 final class Notifications {
     private const APP = 'hc_hclogmanager';
-    private const KEY = 'ntfy_profile';
+    private const KEYS = ['ntfy' => 'ntfy_profile', 'native' => 'nextcloud_notification_profile'];
 
     // -------------------------------------------------------------------
     /**
@@ -27,6 +28,7 @@ final class Notifications {
      * @param IFactory $oL10n Továrna překladů.
      * @param Statistics $oStats Transakční čítače.
      * @param NtfyPublisher $oPublisher Omezený HTTP transport.
+     * @param NextcloudNotificationPublisher $oNative Nativní transport.
      */
     public function __construct(
         private IConfig $oConfig,
@@ -36,6 +38,7 @@ final class Notifications {
         private IFactory $oL10n,
         private Statistics $oStats,
         private NtfyPublisher $oPublisher,
+        private NextcloudNotificationPublisher $oNative,
     ) {}
 
 
@@ -82,15 +85,20 @@ final class Notifications {
     /**
      * Načte jediný uživatelský profil. Chybný stav nesmí odesílat.
      * @param string $sUid ID účtu.
+     * @param string $sChannel Kanál ntfy nebo native.
      * @return array Nastavení, šifrovaný token a stav.
      */
-    private function read(string $sUid): array {
-        $sRaw = $this->oConfig->getUserValue($sUid, self::APP, self::KEY, '');
+    private function read(string $sUid, string $sChannel): array {
+        $aDefaults = NotificationSettings::defaults($sChannel);
+        $sRaw = $this->oConfig->getUserValue($sUid, self::APP, self::KEYS[$sChannel], '');
         if ($sRaw === '') {
-            return ['settings' => NotificationSettings::defaults(), 'secret' => '', 'state' => [], 'saved' => false];
+            return ['settings' => $aDefaults, 'secret' => '', 'state' => [], 'saved' => false];
         }
         $aProfile = json_decode($sRaw, true, 32, JSON_THROW_ON_ERROR);
-        $aProfile['settings'] = NotificationSettings::validate($aProfile['settings']);
+        $aProfile['settings'] = NotificationSettings::validate($aProfile['settings'], $sChannel);
+        if ($sChannel === 'native') {
+            $aProfile['secret'] = '';
+        }
         $aProfile['saved'] = true;
         return $aProfile;
     }
@@ -101,11 +109,12 @@ final class Notifications {
      * Zapíše celý profil atomicky do jednoho uživatelského config klíče.
      * @param string $sUid ID účtu.
      * @param array $aProfile Nastavení, šifrovaný token a stav.
+     * @param string $sChannel Kanál ntfy nebo native.
      * @return void
      */
-    private function write(string $sUid, array $aProfile): void {
+    private function write(string $sUid, array $aProfile, string $sChannel): void {
         unset($aProfile['saved']);
-        $this->oConfig->setUserValue($sUid, self::APP, self::KEY, json_encode($aProfile, JSON_THROW_ON_ERROR));
+        $this->oConfig->setUserValue($sUid, self::APP, self::KEYS[$sChannel], json_encode($aProfile, JSON_THROW_ON_ERROR));
     }
 
 
@@ -137,13 +146,14 @@ final class Notifications {
     /**
      * Načte pouze vlastní profil správce, bez klíče a detailů logu.
      * @param string $sUid ID účtu z aktuální relace.
+     * @param string $sChannel Kanál ntfy nebo native.
      * @return array Bezpečná projekce.
      */
-    public function get(string $sUid): array {
+    public function get(string $sUid, string $sChannel = 'ntfy'): array {
         if (!$this->allowed($sUid)) {
             throw new \RuntimeException('Forbidden');
         }
-        return $this->view($this->read($sUid));
+        return $this->view($this->read($sUid, $sChannel));
     }
 
 
@@ -173,27 +183,35 @@ final class Notifications {
      * @param array $aSettings Nové nastavení.
      * @param string $sToken Nový token; prázdný ponechá stávající pouze pro stejný cíl.
      * @param bool $bRemoveToken Výslovné odstranění tokenu.
+     * @param string $sChannel Kanál ntfy nebo native.
      * @return array Bezpečná projekce uloženého profilu.
      */
-    public function save(string $sUid, array $aSettings, string $sToken, bool $bRemoveToken): array {
-        return $this->locked(function() use ($sUid, $aSettings, $sToken, $bRemoveToken): array {
+    public function save(string $sUid, array $aSettings, string $sToken, bool $bRemoveToken, string $sChannel = 'ntfy'): array {
+        return $this->locked(function() use ($sUid, $aSettings, $sToken, $bRemoveToken, $sChannel): array {
             if (!$this->allowed($sUid)) {
                 throw new \RuntimeException('Forbidden');
             }
-            $aSettings = NotificationSettings::validate($aSettings);
+            $aSettings = NotificationSettings::validate($aSettings, $sChannel);
             if ($bRemoveToken && $sToken !== '') {
                 throw new \InvalidArgumentException('Invalid notification settings.');
             }
-            $aOld = $this->read($sUid);
-            $bSameTarget = NotificationSettings::endpoint($aOld['settings']) === NotificationSettings::endpoint($aSettings)
-                && $aOld['settings']['topic'] === $aSettings['topic'];
-            $sSecret = ($bSameTarget && !$bRemoveToken) ? $aOld['secret'] : '';
-            $sPlain = $sToken !== '' ? $sToken : ($sSecret !== '' ? $this->oCrypto->decrypt($sSecret) : '');
-            if ($aSettings['enabled'] || $sPlain !== '') {
-                NotificationSettings::validateDestination($aSettings, $sPlain);
-            }
-            if ($sToken !== '') {
-                $sSecret = $this->oCrypto->encrypt($sToken);
+            $aOld = $this->read($sUid, $sChannel);
+            $sSecret = '';
+            if ($sChannel === 'native') {
+                if ($sToken !== '' || $bRemoveToken) {
+                    throw new \InvalidArgumentException('Invalid notification settings.');
+                }
+            } else {
+                $bSameTarget = NotificationSettings::endpoint($aOld['settings']) === NotificationSettings::endpoint($aSettings)
+                    && $aOld['settings']['topic'] === $aSettings['topic'];
+                $sSecret = ($bSameTarget && !$bRemoveToken) ? $aOld['secret'] : '';
+                $sPlain = $sToken !== '' ? $sToken : ($sSecret !== '' ? $this->oCrypto->decrypt($sSecret) : '');
+                if ($aSettings['enabled'] || $sPlain !== '') {
+                    NotificationSettings::validateDestination($aSettings, $sPlain);
+                }
+                if ($sToken !== '') {
+                    $sSecret = $this->oCrypto->encrypt($sToken);
+                }
             }
             $aState = $aOld['state'];
             $bChanged = !$aOld['saved'] || $aSettings !== $aOld['settings'] || $sSecret !== $aOld['secret'];
@@ -211,7 +229,7 @@ final class Notifications {
                 $aState['lastTest'] = $aOld['state']['lastTest'] ?? 0;
             }
             $aProfile = ['settings' => $aSettings, 'secret' => $sSecret, 'state' => $aState];
-            $this->write($sUid, $aProfile);
+            $this->write($sUid, $aProfile, $sChannel);
             return $this->view($aProfile);
         });
     }
@@ -221,25 +239,27 @@ final class Notifications {
     /**
      * Odešle jedinou pevnou testovací zprávu na uložený cíl i při vypnutém sledování.
      * @param string $sUid ID aktuálního správce.
+     * @param string $sChannel Kanál ntfy nebo native.
      * @return array Úspěšnost přijetí serverem bez obsahu jeho odpovědi.
      */
-    public function test(string $sUid): array {
-        return $this->locked(function() use ($sUid): array {
+    public function test(string $sUid, string $sChannel = 'ntfy'): array {
+        return $this->locked(function() use ($sUid, $sChannel): array {
             if (!$this->allowed($sUid)) {
                 throw new \RuntimeException('Forbidden');
             }
-            $aProfile = $this->read($sUid);
+            $aProfile = $this->read($sUid, $sChannel);
             $aSettings = $aProfile['settings'];
             $sToken = $aProfile['secret'] !== '' ? $this->oCrypto->decrypt($aProfile['secret']) : '';
-            NotificationSettings::validateDestination($aSettings, $sToken);
+            if ($sChannel === 'ntfy') {
+                NotificationSettings::validateDestination($aSettings, $sToken);
+            }
             $nNow = time();
             if (($aProfile['state']['lastTest'] ?? 0) + 30 > $nNow) {
                 throw new \RuntimeException('Wait before sending another test.');
             }
             $aProfile['state']['lastTest'] = $nNow;
-            $this->write($sUid, $aProfile);
-            $oL10n = $this->oL10n->get(self::APP, $this->oL10n->getUserLanguage($this->oUsers->get($sUid)));
-            $bOk = $this->oPublisher->publish($aSettings, $sToken, 'test', [0, 0, 0, 0, 0], fn(string $sKey): string => $oL10n->t($sKey));
+            $this->write($sUid, $aProfile, $sChannel);
+            $bOk = $this->publish($sUid, $sChannel, $aSettings, $sToken, 'test', [0, 0, 0, 0, 0]);
             return ['ok' => $bOk];
         });
     }
@@ -258,18 +278,20 @@ final class Notifications {
             if ($oGroup === null) {
                 return;
             }
-            foreach ($oGroup->getUsers() as $oUser) {
-                $sUid = $oUser->getUID();
-                if (!$this->allowed($sUid)) {
-                    continue;
-                }
-                try {
-                    $aProfile = $this->read($sUid);
-                    if ($aProfile['settings']['enabled']) {
-                        $aProfiles[$sUid] = $aProfile;
+            foreach (['native', 'ntfy'] as $sChannel) {
+                foreach ($oGroup->getUsers() as $oUser) {
+                    $sUid = $oUser->getUID();
+                    if (!$this->allowed($sUid)) {
+                        continue;
                     }
-                } catch (\Throwable) {
-                    // Poškozený profil neodesílá a neblokuje jiné správce.
+                    try {
+                        $aProfile = $this->read($sUid, $sChannel);
+                        if ($aProfile['settings']['enabled']) {
+                            $aProfiles[] = [$sUid, $sChannel, $aProfile];
+                        }
+                    } catch (\Throwable) {
+                        // Poškozený profil neblokuje jiné kanály ani správce.
+                    }
                 }
             }
             if (!$aProfiles) {
@@ -281,15 +303,15 @@ final class Notifications {
                     throw new \RuntimeException('Statistics collection incomplete.');
                 }
             } catch (\Throwable) {
-                foreach ($aProfiles as $sUid => $aProfile) {
+                foreach ($aProfiles as [$sUid, $sChannel, $aProfile]) {
                     $aProfile['state']['status'] = 'collection';
-                    $this->write((string)$sUid, $aProfile);
+                    $this->write($sUid, $aProfile, $sChannel);
                 }
                 return;
             }
-            foreach ($aProfiles as $sUid => $aProfile) {
+            foreach ($aProfiles as [$sUid, $sChannel, $aProfile]) {
                 try {
-                    $this->deliver((string)$sUid, $aProfile, $aSnapshot, time());
+                    $this->deliver($sUid, $aProfile, $aSnapshot, time(), $sChannel);
                 } catch (\Throwable) {
                     // Selhání jednoho profilu nesmí zablokovat ostatní.
                 }
@@ -305,9 +327,10 @@ final class Notifications {
      * @param array $aProfile Osobní profil.
      * @param array $aSnapshot Agregovaný snímek.
      * @param int $nNow Aktuální čas.
+     * @param string $sChannel Kanál ntfy nebo native.
      * @return void Stav fronty přetrvá restart.
      */
-    private function deliver(string $sUid, array $aProfile, array $aSnapshot, int $nNow): void {
+    private function deliver(string $sUid, array $aProfile, array $aSnapshot, int $nNow, string $sChannel): void {
         if (!$this->allowed($sUid)) {
             return;
         }
@@ -325,21 +348,38 @@ final class Notifications {
         }
         if ($aState !== $aProfile['state']) {
             $aProfile['state'] = $aState;
-            $this->write($sUid, $aProfile);
+            $this->write($sUid, $aProfile, $sChannel);
         }
         if (!$bDeliver) {
             return;
         }
         try {
             $sToken = $aProfile['secret'] !== '' ? $this->oCrypto->decrypt($aProfile['secret']) : '';
-            $oL10n = $this->oL10n->get(self::APP, $this->oL10n->getUserLanguage($this->oUsers->get($sUid)));
-            $bOk = $this->oPublisher->publish($aSettings, $sToken, $aMessage['kind'], $aMessage['counts'],
-                fn(string $sKey): string => $oL10n->t($sKey));
+            $bOk = $this->publish($sUid, $sChannel, $aSettings, $sToken, $aMessage['kind'], $aMessage['counts']);
         } catch (\Throwable) {
             $bOk = false;
         }
         NotificationPlan::complete($aSettings, $aState, $aMessage['kind'], time(), $bOk);
         $aProfile['state'] = $aState;
-        $this->write($sUid, $aProfile);
+        $this->write($sUid, $aProfile, $sChannel);
+    }
+
+    // -------------------------------------------------------------------
+    /**
+     * Předá stejnou agregovanou zprávu zvolenému nezávislému transportu.
+     * @param string $sUid ID správce.
+     * @param string $sChannel Kanál ntfy nebo native.
+     * @param array $aSettings Ověřené nastavení.
+     * @param string $sToken Token výhradně pro NTFY.
+     * @param string $sKind Typ zprávy.
+     * @param array $aCounts Počty pěti úrovní.
+     * @return bool Přijetí transportem, nikoli potvrzení přečtení.
+     */
+    private function publish(string $sUid, string $sChannel, array $aSettings, string $sToken, string $sKind, array $aCounts): bool {
+        if ($sChannel === 'native') {
+            return $this->oNative->publish($sUid, $aSettings, $sKind, $aCounts);
+        }
+        $oL10n = $this->oL10n->get(self::APP, $this->oL10n->getUserLanguage($this->oUsers->get($sUid)));
+        return $this->oPublisher->publish($aSettings, $sToken, $sKind, $aCounts, fn(string $sKey): string => $oL10n->t($sKey));
     }
 }

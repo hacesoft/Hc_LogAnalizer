@@ -56,11 +56,29 @@ Použijte **Nastavení → Mazání logu** nebo rychlé Smazat. Vyberte jeden ro
 
 Živé čištění je experimentální a může se střetnout s externím zapisovačem. I bez volitelné zálohy smazaných řádků se ponechá původní obnovovací soubor; zkontrolujte výsledek a cestu obnovy. Po přerušené operaci neopakujte požadavek bez rozmyslu. Podrobnosti o retenci, limitech a obnově jsou v [datech a zálohách](03_DATA.md) a [čištění a obnově](../CLEANUP.md). Offline postup vyžaduje zastavení všech zapisovačů.
 
-## 6. Notifikace NTFY
+## 6. Plánovaná údržba
+
+Otevřete **Nastavení → Plány údržby → Přidat plán**. Plány jsou globální pro instalaci Nextcloudu a mohou je spravovat skuteční správci. Nejde o osobní předvolbu zobrazení. Nová instalace ani aktualizace sama žádný aktivní plán nevytvoří.
+
+1. Zadejte název plánu a zaškrtněte jednu nebo více úrovní (Ladění, Informace, Varování, Chyba, Kritická).
+2. Vyberte akci: **Pouze záloha** zkopíruje odpovídající úplné záznamy a aktivní log nezmění; **Pouze mazání** odstraní odpovídající záznamy bez samostatné zálohy smazaných řádků; **Záloha a následné mazání** připraví selektivní zálohu před zveřejněním náhradního logu. Pokud požadovanou zálohu nelze úspěšně připravit, mazání se neprovede.
+3. Zvolte denní nebo týdenní četnost, u týdenní den v týdnu, čas a časové pásmo IANA (např. `Europe/Prague` nebo `UTC`). Nový plán převezme návrh pásma z prohlížeče.
+4. Aktivujte plán. U mazacích akcí výslovně potvrďte rozsah automatického mazání a zvolenou variantu zálohy. Uložení pouze změní konfiguraci, nespustí operaci okamžitě.
+5. Karta plánu zobrazuje stav, příští termín, výsledek posledního běhu, počty a případné relativní cesty zálohy a obnovy. Tlačítkem Obnovit načtete aktuální stav serveru. Úpravou můžete plán pozastavit, znovu aktivovat nebo změnit. Odstranění plánu nesmaže žádná logová data ani zálohy.
+
+Například plán Informace v neděli ve 03:00 může provádět zálohu a následné mazání; další plán Chyba a Kritická v pátek v 19:00 může pouze zálohovat. Lze vytvořit až 20 plánů a jejich úrovně se mohou překrývat. Pokud záleží na pořadí, volte rozdílné časy. Plány se shodným termínem se řadí pouze záloha, záloha a následné mazání, pouze mazání; při jednom běhu cronu se zpracuje nejvýše jeden splatný plán. Pozdější překrývající se plán pracuje s logem ve stavu při svém skutečném spuštění.
+
+**Rozsah a časování.** Každý plán působí na vybrané úrovně v celém aktivním logu v okamžiku spuštění, bez ohledu na stáří záznamu, aplikaci a filtry právě zobrazené v prohlížeči. Nečitelné řádky zůstávají zachovány; nedokončený poslední řádek operaci zastaví. Pouhá záloha kopíruje všechny odpovídající záznamy, které v logu stále jsou; nejde o inkrementální zálohu, a proto se záznamy v dalších zálohách mohou opakovat. Prázdná záloha se nevytváří. Platí stejný limit snímku 64 MiB jako při živém čištění. Úloha údržby má minimální interval kontroly jedné minuty, skutečný čas spuštění závisí na četnosti Nextcloud cronu a zatížení serveru. Prohlížeč nemusí být otevřený. Pokud byl termín zmeškán, při pozdějším běhu se plán provede jednou a naplánuje nejbližší budoucí termín, nikoli každé zmeškané opakování. Uložením aktivního plánu se nastaví první budoucí termín. Při posunu na letní čas se neexistující čas posune vpřed; opakovaná hodina při návratu nemá dva běhy.
+
+**Bezpečnost a retence.** Operace jsou serializovány spolu s ručním čištěním a sběrem statistik. Před manipulací se soubory se běh rezervuje v databázi. Při chybě, přerušení nebo stavu vyžadujícím kontrolu se plán pozastaví; problém nejprve vyřešte a plán výslovně znovu aktivujte. Pád po rezervaci se považuje za přerušený běh, který se automaticky neopakuje. Pokud je společný zámek obsazen ještě před rezervací, plán zůstane splatný. Živé mazání zůstává experimentální, protože externí zapisovači nemusejí respektovat aplikační zámek. Obnovovací snímky chrání souběžné zápisy; před dalším mazáním zkontrolujte cesty obnovy a [čištění a obnovu logu](../CLEANUP.md). Všechny plánované zálohy se započítávají do stejné globální retence jako ruční zálohy. I při pouhém mazání se nejprve zachová původní obnovovací snímek. Denní historie a agregované čítače notifikací zůstávají zachovány stejně jako u ručního čištění. Podrobnosti o retenci a soukromí uvádějí [data a zálohy](03_DATA.md).
+
+## 7. Notifikace NTFY
 
 Nastavení → Notifikace NTFY nabízí vlastní volitelný profil každého správce, test zprávy, dávkování, denní souhrny a alarm. Celý postup, příklady a bezpečnostní omezení jsou v [návodu NTFY](NTFY.md).
 
-## 7. Řešení problémů
+**Nastavení → Notifikace Nextcloudu** nabízí stejné volby úrovní, časování a alarmů nezávisle, přímo do zvonečku. Nepotřebujete externí server ani token. Viz [návod k notifikacím](NTFY.md).
+
+## 8. Řešení problémů
 
 - Chybí navigace/widget: přihlaste se jako skutečný správce Nextcloudu; ověřte aktivaci a kompatibilitu aplikace a Core.
 - Log není dostupný: na serveru zkontrolujte nakonfigurovanou cestu, typ protokolování a oprávnění. Adresář nesmí být veřejný.

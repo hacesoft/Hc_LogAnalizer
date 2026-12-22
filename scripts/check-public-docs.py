@@ -2,6 +2,7 @@
 Předpony: o objekt/cesta, s text, a kolekce, n číslo.
 2026-12-20 / 1.0.15: párové návody, odkazy, changelog, metadata a API.
 2026-12-21 / 1.0.21: kontrola proti soukromým údajům a neveřejným vydavatelským postupům.
+2026-12-22 / 1.1.0: kontrola neprázdného souhrnu aktuální verze pro katalog aplikací.
 """
 from pathlib import Path
 import re
@@ -35,7 +36,11 @@ assert o_meta.findtext('licence') == 'AGPL-3.0-or-later'
 assert 'GNU AFFERO GENERAL PUBLIC LICENSE' in (o_root / 'LICENSE').read_text(encoding='utf-8')
 assert (o_root / 'CHANGELOG.md').read_bytes() == (o_root / 'CHANGELOG.en.md').read_bytes()
 for s_rel in ('CHANGELOG.md', 'CHANGELOG.en.md', 'CHANGELOG.cs.md'):
-    assert re.search(r'^## ' + re.escape(s_version) + r'\s+—', (o_root / s_rel).read_text(encoding='utf-8'), re.M), s_rel
+    s_changelog = (o_root / s_rel).read_text(encoding='utf-8')
+    o_release = re.search(r'^## ' + re.escape(s_version) + r'(?=\s|$)[^\n]*\n(.*?)(?=^## |\Z)',
+                          s_changelog, re.M | re.S)
+    assert o_release and re.search(r'^[-*]\s+\S', o_release.group(1), re.M), (s_rel, s_version)
+    assert re.findall(r'^## (\d+\.\d+\.\d+)', s_changelog, re.M)[0] == s_version, s_rel
 for s_tag, s_file in (('user', 'USER_GUIDE.md'), ('admin', '01_INSTALLATION.md'), ('developer', 'DEVELOPMENT.md')):
     assert o_meta.findtext('documentation/' + s_tag) == s_repo + '/blob/main/docs/en/' + s_file
     assert (o_root / 'docs/en' / s_file).is_file()

@@ -4,6 +4,7 @@
  * 2026-12-18 / 1.0.8: výměna souboru s ponecháním původního inode.
  * 2026-12-20 / 1.0.14: trvalý kurzor před publikací a řízené zálohy.
  * 2026-12-20 / 1.0.9: filtry a identita řádek, ochrana před přepsáním nového logu, privátní obnovovací adresář.
+ * 2026-12-21 / 1.0.23: samostatná selektivní záloha bez změny logu.
  */
 declare(strict_types=1);
 namespace OCA\HcHclogmanager\Service;
@@ -45,7 +46,7 @@ final class LogCleanup {
     /**
      * Připraví dva výstupy z jediného snímku. Neplatné a dlouhé řádky při selektivním čištění zachová.
      * @param resource $hIn Vstup na začátku.
-     * @param resource $hOut Záznamy k ponechání.
+     * @param resource|null $hOut Záznamy k ponechání, null při pouhé záloze.
      * @param resource|null $hBackup Volitelná záloha odstraněných bajtů.
      * @param int $nSize Velikost snímku.
      * @param string $sIdentity Identita zdrojového inode.
@@ -86,7 +87,7 @@ final class LogCleanup {
                 if ($hBackup !== null) $this->write($hBackup, $sLine);
                 if ($bEnd || $nOffset === $nSize) ++$nRemoved;
             } else {
-                $this->write($hOut, $sLine);
+                if ($hOut !== null) $this->write($hOut, $sLine);
                 if (!$bValid && ($bEnd || $nOffset === $nSize)) ++$nSkipped;
             }
             $bOversize = !$bEnd;
@@ -192,6 +193,65 @@ final class LogCleanup {
                     if (is_file($sManifest)) @unlink($sManifest);
                     @rmdir($sDir);
                 }
+            }
+        }
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Vytvoří samostatnou spravovanou zálohu pouze zvolených úrovní.
+     * Stejná validace snímku, správné soukromé soubory a retence; aktivní log se neotvírá k zápisu.
+     * @param string $sPath Serverem konfigurovaný log.
+     * @param array $aLevels Vybrané úrovně.
+     * @return array Stav a bilance; removed je vždy nula.
+     */
+    public function backup(string $sPath, array $aLevels): array {
+        $aScope = $this->normalizeScope('levels',$aLevels,[],[]);
+        if (!str_starts_with($sPath,'/') || is_link($sPath) || !is_file($sPath)) throw new \RuntimeException('Log file is unavailable.');
+        $hIn = @fopen($sPath,'rb');
+        if (!$hIn) throw new \RuntimeException('Log file is unavailable.');
+        $sDir = dirname($sPath).'/.hc-clean-'.bin2hex(random_bytes(12));
+        $sBackup = $sDir.'/removed.log';
+        $sManifest = $sDir.'/manifest.json';
+        $hBackup = $hManifest = null;
+        $bDir = $bCommitted = false;
+        try {
+            if (!@flock($hIn,LOCK_SH | LOCK_NB)) throw new \RuntimeException('Cleanup already running.');
+            $aBefore = fstat($hIn);
+            if (!$aBefore || !$this->unchanged($sPath,$aBefore) || $aBefore['nlink'] !== 1) throw new \RuntimeException('Log changed. Refresh the list.');
+            if ($aBefore['size'] > self::MAX_SIZE) throw new \RuntimeException('Log exceeds live cleanup limit (64 MiB).');
+            if (!@mkdir($sDir,0700)) throw new \RuntimeException('Cannot open backup.');
+            $bDir = true;
+            if ((fileperms($sDir) & 0777) !== 0700) throw new \RuntimeException('Cannot open backup.');
+            $hBackup = @fopen($sBackup,'xb');
+            if (!$hBackup || !@chmod($sBackup,0600)) throw new \RuntimeException('Cannot open backup.');
+            $aResult = $this->stage($hIn,null,$hBackup,$aBefore['size'],$aBefore['dev'].':'.$aBefore['ino'],$aScope);
+            $nMatched = $aResult['removed'];
+            $aOutput = ['status'=>'ok','matched'=>$nMatched,'removed'=>0,'skipped'=>$aResult['skipped'],'backup'=>null,'recovery'=>null,'snapshotBytes'=>$aBefore['size'],'retentionWarning'=>false];
+            if (!$nMatched) return $aOutput;
+            if (!fflush($hBackup) || !fsync($hBackup)) throw new \RuntimeException('Cannot flush cleanup files.');
+            $oDigest = hash_init('sha256');
+            if (!rewind($hIn) || hash_update_stream($oDigest,$hIn,$aBefore['size']) !== $aBefore['size'] ||
+                !hash_equals($aResult['digest'],hash_final($oDigest)) || !$this->unchanged($sPath,$aBefore)) throw new \RuntimeException('Log changed. Refresh the list.');
+            $hManifest = @fopen($sManifest,'xb');
+            if (!$hManifest || !@chmod($sManifest,0600)) throw new \RuntimeException('Cannot open backup.');
+            $this->write($hManifest,json_encode(['log'=>basename($sPath),'snapshotBytes'=>$aBefore['size'],'managed'=>true,
+                'device'=>$aBefore['dev'],'inode'=>$aBefore['ino'],'mtime'=>$aBefore['mtime'],'digest'=>$aResult['digest'],'kind'=>'backup'],JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE)."\n");
+            if (!fflush($hManifest) || !fsync($hManifest)) throw new \RuntimeException('Cannot flush cleanup files.');
+            // Uchovat platný výstup i při selhání značky; bez značky ho retence nemaže.
+            $bCommitted = true;
+            if (!CleanupPolicy::mark($sDir)) {
+                @unlink($sDir.'/complete.json');
+                $aOutput['retentionWarning'] = true;
+            }
+            $aOutput['backup'] = basename($sDir).'/removed.log';
+            return $aOutput;
+        } finally {
+            foreach ([$hIn,$hBackup,$hManifest] as $hFile) if (is_resource($hFile)) fclose($hFile);
+            if ($bDir && !$bCommitted) {
+                foreach ([$sBackup,$sManifest] as $sFile) if (is_file($sFile)) @unlink($sFile);
+                @rmdir($sDir);
             }
         }
     }

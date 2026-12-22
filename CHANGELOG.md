@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.0 — 2026-12-22
+
+- Optional NTFY notifications: public or private server, topic, optional access token, selectable log levels and a test message.
+- Native Nextcloud bell notifications with independent personal settings and testing; no external server or token needed.
+- Both channels support batching with configurable waiting times, daily summaries at a chosen time, threshold alarms for unusual log volume, and retries. Messages contain only aggregate counts, never individual log records or sensitive details.
+- Multiple daily or weekly automatic maintenance plans by severity: backup, delete, or backup followed by deletion.
+- Improved HaCeSOFT application filtering, direct access to errors and critical entries from the Dashboard widget, and updated Czech and English documentation.
+
+## 1.0.24 — 22 December 2026
+- Optional native Nextcloud bell notifications with independent per-administrator severity filters, batching, daily summaries, alarms, test, delivery state and retries. Existing NTFY profiles are preserved. Aggregate counts only; no raw log contents.
+
+## 1.0.23 — 21 December 2026
+- Global daily and weekly severity plans: backup only, delete only or backup then delete. Enable/disable, local time zone and next/last run status. No automatically enabled plans on upgrade.
+- Durable pre-run reservation, safe pause on failure or interruption, shared retention, preserved history and user documentation.
+
 ## 1.0.22 — 21 December 2026
 - HaCeSOFT-only and individual HaCeSOFT ID filters also match related apps inferred from request paths and structured exception traces. The original log ID is preserved.
 - Clicking the Dashboard error/critical tile opens the combined severity filter, also available in the filter menu.

@@ -1,6 +1,7 @@
 """Vytvoří interní stavební ZIPy pro další zpracování.
 Předpony o objekt, s text, a kolekce, b bool; 2026-12-18 / 1.0.0.
 2026-12-20 / 1.0.15: oddělení soukromých důkazů a lokálního zdrojového sestavení.
+2026-12-22 / 1.1.0: veřejné jazykové souhrny změn v kořeni běhového ZIPu.
 """
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -42,7 +43,7 @@ with zipfile.ZipFile(o_runtime,'x',zipfile.ZIP_DEFLATED) as o_zip:
             if is_private(o_rel):
                 raise RuntimeError(f'Private or signed content in runtime: {o_rel}')
             o_zip.write(o_path,f'{s_app}/{o_rel.as_posix()}')
-    for s_name in ('LICENSE','CHANGELOG.md'):
+    for s_name in ('LICENSE','CHANGELOG.md','CHANGELOG.en.md','CHANGELOG.cs.md'):
         o_zip.write(o_root/s_name,f'{s_app}/{s_name}')
 with zipfile.ZipFile(o_source,'x',zipfile.ZIP_DEFLATED) as o_zip:
     for o_path in sorted(o_root.rglob('*')):
@@ -54,4 +55,8 @@ with zipfile.ZipFile(o_source,'x',zipfile.ZIP_DEFLATED) as o_zip:
 for o_path in (o_runtime,o_source):
     with zipfile.ZipFile(o_path) as o_zip:
         if o_zip.testzip() is not None: raise RuntimeError('Invalid output archive.')
-print('Created internal unsigned build artifacts.')
+with zipfile.ZipFile(o_runtime) as o_zip:
+    for s_name in ('CHANGELOG.md','CHANGELOG.en.md','CHANGELOG.cs.md'):
+        if o_zip.read(f'{s_app}/{s_name}') != (o_root/s_name).read_bytes():
+            raise RuntimeError(f'Release notes missing or changed: {s_name}')
+print('Created internal unsigned build artifacts with localized release notes.')

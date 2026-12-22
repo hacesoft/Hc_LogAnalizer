@@ -17,7 +17,9 @@
  * 2026-12-21 / 1.0.19: srozumitelná chyba při neplatné JSON odpovědi.
  * 2026-12-21 / 1.0.20: osobní maska zobrazení času s místním pásmem nebo UTC.
  * 2026-12-21 / 1.0.21: neutrální ilustrační čas pro náhled formátu.
- * 2026-12-21 / 1.0.22: související aplikace, společný filtr chyb a přímý odkaz. */
+ * 2026-12-21 / 1.0.22: související aplikace, společný filtr chyb a přímý odkaz.
+ * 2026-12-21 / 1.0.23: globální plánovaná údržba.
+ * 2026-12-22 / 1.0.24: sdílený formulář nezávislých notifikačních kanálů. */
 // -------------------------------------------------------------------
 /** Spustí aplikaci po načtení DOM. @returns {void} */
 function fnStartLogManager() {
@@ -38,8 +40,11 @@ function fnStartLogManager() {
     let sPeriod = 'all';
     let oCleanupPolicy = {backup:true,limit:5};
     let bStatBusy = false, sNoteDay = '', bPolicyBusy = false;
-    const aSettingsTabs = ['display','export','cleanup','notifications','about'];
-    let oNtfy = null, bNtfyLoaded = false, bNtfyBusy = false, bNtfyDirty = false;
+    const aSettingsTabs = ['display','export','cleanup','maintenance','notifications','native-notifications','about'];
+    let aMaintenancePlans = [], nMaintenanceLimit = 20, bMaintenanceLoaded = false, bMaintenanceBusy = false, oMaintenanceEdit = null;
+    const oMaintenanceActions = Object.freeze({backup:'Backup only',delete:'Delete only',backup_delete:'Backup then delete'});
+    const aMaintenanceDays = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+    const oNotificationForms = {};
     const oSelected = new Set();
     const oApps = new Set(['PHP','core','cron','index','no app in context','updater']);
 
@@ -311,7 +316,8 @@ function fnStartLogManager() {
             hTab.tabIndex = bActive ? 0 : -1;
             fnEl('panel-'+sName).hidden = !bActive;
         }
-        if (sTab === 'notifications') fnLoadNotifications();
+        if (sTab === 'notifications' || sTab === 'native-notifications') oNotificationForms[sTab].load();
+        if (sTab === 'maintenance' && fnEl('maintenance-form').hidden) fnLoadMaintenance();
         if (sTab === 'about' && !oAbout) {
             oAbout = oCore.about.mount(fnEl('about-host'),{app:{id:sApp},heading:false});
         } else if (sTab !== 'about' && oAbout) {
@@ -1087,7 +1093,7 @@ function fnStartLogManager() {
         if (oBody!==null) oOptions.body=JSON.stringify(oBody);
         const [sEndpoint,sQuery]=sPath.split('?',2);
         const oResponse=await fetch(OC.generateUrl('/apps/'+sApp+'/api/'+sEndpoint)+(sQuery?'?'+sQuery:''),oOptions);
-        const sFallback = sEndpoint.startsWith('notifications') ? 'Notifications unavailable.' : 'Statistics unavailable.';
+        const sFallback = (sEndpoint.startsWith('notifications') || sEndpoint.startsWith('native-notifications')) ? 'Notifications unavailable.' : sEndpoint.startsWith('maintenance-plans') ? 'Maintenance unavailable.' : 'Statistics unavailable.';
         const oData = await oResponse.json().catch(() => null);
         if (!oData || typeof oData !== 'object' || Array.isArray(oData)) {
             throw new Error(fnT(sFallback) + ' (HTTP ' + oResponse.status + ')');
@@ -1112,195 +1118,472 @@ function fnStartLogManager() {
 
     // -------------------------------------------------------------------
     /**
-     * Přepočítá hranici alarmu a viditelnost relevantních ovládacích prvků.
-     * @returns {void}
+     * Vytvoří formulář s odděleným načteným profilem a stavem pro jeden kanál.
+     * @param {string} sChannel Prefix ovládacích prvků.
+     * @param {string} sEndpoint Adresa interního API.
+     * @returns {object} Inicializace a načtení.
      */
-    function fnNtfyControls() {
-        const aSelected = aLevels.filter((sLevel,nLevel)=>fnEl('ntfy-level-'+nLevel).checked);
-        fnEl('ntfy-all').checked = aSelected.length === 5;
-        fnEl('ntfy-all').indeterminate = aSelected.length > 0 && aSelected.length < 5;
-        const bPrivate = fnEl('ntfy-server').value === 'private';
-        const sMode = fnEl('ntfy-mode').value;
-        const bAlarm = fnEl('ntfy-alarm').checked;
-        fnEl('ntfy-private').hidden = !bPrivate;
-        fnEl('ntfy-url').disabled = !bPrivate;
-        fnEl('ntfy-batching').hidden = sMode === 'daily';
-        fnEl('ntfy-schedule').hidden = sMode === 'batch' && !bAlarm;
-        fnEl('ntfy-alarm-options').hidden = !bAlarm;
-        fnEl('ntfy-after-row').hidden = sMode === 'batch';
-        const nBase = Number(fnEl('ntfy-baseline').value);
-        const nIncrease = Number(fnEl('ntfy-increase').value);
-        const nMinimum = Number(fnEl('ntfy-minimum').value);
-        fnEl('ntfy-threshold').textContent = String(nBase === 0 ? nMinimum : Math.max(nMinimum,Math.ceil(nBase*(100+nIncrease)/100)));
-        fnEl('ntfy-fields').disabled = bNtfyBusy;
-        for (const hField of fnEl('ntfy-fields').querySelectorAll('input,select')) {
-            hField.disabled = !bNtfyLoaded || (hField.id === 'hc-log-ntfy-url' && !bPrivate);
+    function fnNotificationForm(sChannel,sEndpoint) {
+        const bExternal = sChannel === 'ntfy';
+        const fnField = sId => fnEl(sChannel+'-'+sId);
+        let oProfile = null, bProfileLoaded = false, bProfileBusy = false, bProfileDirty = false;
+
+        // -------------------------------------------------------------------
+        /**
+         * Přepočítá hranici alarmu a viditelnost relevantních ovládacích prvků.
+         * @returns {void}
+         */
+        function fnControls() {
+            const aSelected = aLevels.filter((sLevel,nLevel)=>fnField('level-'+nLevel).checked);
+            fnField('all').checked = aSelected.length === 5;
+            fnField('all').indeterminate = aSelected.length > 0 && aSelected.length < 5;
+            const bPrivate = bExternal && fnField('server').value === 'private';
+            const sMode = fnField('mode').value;
+            const bAlarm = fnField('alarm').checked;
+            if (bExternal) {
+                fnField('private').hidden = !bPrivate;
+                fnField('url').disabled = !bPrivate;
+            }
+            fnField('batching').hidden = sMode === 'daily';
+            fnField('schedule').hidden = sMode === 'batch' && !bAlarm;
+            fnField('alarm-options').hidden = !bAlarm;
+            fnField('after-row').hidden = sMode === 'batch';
+            const nBase = Number(fnField('baseline').value);
+            const nIncrease = Number(fnField('increase').value);
+            const nMinimum = Number(fnField('minimum').value);
+            fnField('threshold').textContent = String(nBase === 0 ? nMinimum : Math.max(nMinimum,Math.ceil(nBase*(100+nIncrease)/100)));
+            fnField('fields').disabled = bProfileBusy;
+            for (const hField of fnField('fields').querySelectorAll('input,select')) {
+                hField.disabled = !bProfileLoaded || (hField.id === 'hc-log-ntfy-url' && !bPrivate);
+            }
+            fnField('test').disabled = !bProfileLoaded || bProfileBusy || bProfileDirty || (bExternal && (!oProfile?.saved
+                || !oProfile.settings.topic || (oProfile.settings.server === 'private' && !oProfile.settings.url)));
+            fnField('save').disabled = !bProfileLoaded || bProfileBusy;
+            fnField('refresh').disabled = bProfileBusy;
         }
-        fnEl('ntfy-test').disabled = !bNtfyLoaded || bNtfyBusy || bNtfyDirty || !oNtfy?.saved
-            || !oNtfy.settings.topic || (oNtfy.settings.server === 'private' && !oNtfy.settings.url);
-        fnEl('ntfy-save').disabled = !bNtfyLoaded || bNtfyBusy;
-        fnEl('ntfy-refresh').disabled = bNtfyBusy;
+
+
+        // -------------------------------------------------------------------
+        /**
+         * Zobrazí uložený profil bez tokenu a přehled stavu doručování.
+         * @param {object} oData Projekce API.
+         * @returns {void}
+         */
+        function fnDisplay(oData) {
+            oProfile = oData;
+            const oValues = oData.settings;
+            const oChecks = {enabled:'enabled',alarm:'alarm',after:'dailyAfterAlarm'};
+            if (bExternal) oChecks.local = 'allowLocal';
+            for (const [sId,sKey] of Object.entries(oChecks)) fnField(sId).checked = oValues[sKey];
+            const oFields = {mode:'mode',quiet:'quietMinutes',max:'maxMinutes',
+                time:'dailyTime',zone:'timezone',baseline:'baseline',increase:'increase',minimum:'minimum'};
+            if (bExternal) Object.assign(oFields,{server:'server',url:'url',topic:'topic'});
+            for (const [sId,sKey] of Object.entries(oFields)) fnField(sId).value = oValues[sKey];
+            if (!oData.saved) fnField('zone').value = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+            for (let nLevel=0;nLevel<5;nLevel++) fnField('level-'+nLevel).checked = oValues.levels.includes(nLevel);
+            if (bExternal) {
+                fnField('token').value = '';
+                fnField('token').placeholder = oData.hasToken ? '••••••••' : '';
+                fnField('remove').checked = false;
+                fnField('remove-row').hidden = !oData.hasToken;
+            }
+            fnField('state').hidden = !oValues.enabled;
+            fnField('pending').textContent = String(oData.pending);
+            fnField('pending-row').hidden = oValues.mode === 'daily';
+            fnField('window-row').hidden = oValues.mode === 'batch' && !oValues.alarm;
+            fnField('window').textContent = String(oData.windowCount ?? 0);
+            fnField('last').textContent = fnNtfyDate(oData.lastSent,oValues.timezone);
+            fnField('next-row').hidden = oValues.mode === 'batch' && !oValues.alarm;
+            fnField('next').textContent = fnNtfyDate(oData.nextDaily,oValues.timezone);
+            fnField('retry-row').hidden = !oData.retryAt;
+            fnField('retry').textContent = fnNtfyDate(oData.retryAt,oValues.timezone);
+            fnField('gap').hidden = !oValues.enabled || !oData.gap;
+            const oStatuses = {ready:'Notifications ready.',sent:bExternal?'Notification accepted by server.':'Notification sent to Nextcloud.',failed:'Notification failed; retry scheduled.',
+                sending:'Notification delivery pending.',collection:'Waiting for statistics collection.'};
+            fnField('status').textContent = oValues.enabled ? fnT(oStatuses[oData.status] || 'Notifications ready.') : fnT('Automatic notifications disabled.');
+            bProfileDirty = false;
+            bProfileLoaded = true;
+            fnControls();
+        }
+
+
+        // -------------------------------------------------------------------
+        /**
+         * Načte profil na vyžádání, bez automatického přepsání neuloženého formuláře.
+         * @param {boolean} bForce Výslovné obnovení.
+         * @returns {Promise<void>}
+         */
+        async function fnLoad(bForce=false) {
+            if (bProfileBusy || (bProfileDirty && !bForce)) return;
+            bProfileBusy = true;
+            fnControls();
+            try {
+                fnDisplay(await fnStatsApi(sEndpoint));
+            } catch (oError) {
+                fnField('status').textContent = oError.message;
+            } finally {
+                bProfileBusy = false;
+                fnControls();
+            }
+        }
+
+
+        // -------------------------------------------------------------------
+        /**
+         * Označí změněné nastavení a vyžádá uložení před testovacím odesláním.
+         * @returns {void}
+         */
+        function fnChanged() {
+            if (!bProfileLoaded || bProfileBusy) return;
+            bProfileDirty = true;
+            fnControls();
+        }
+
+
+        // -------------------------------------------------------------------
+        /**
+         * Uloží celý validovaný profil přes interní API, nikoli do prohlížeče.
+         * @returns {Promise<void>}
+         */
+        async function fnSave() {
+            if (!bProfileLoaded || bProfileBusy) return;
+            const oValues = {
+                enabled:fnField('enabled').checked,
+                levels:aLevels.map((sLevel,nLevel)=>nLevel).filter(nLevel=>fnField('level-'+nLevel).checked),
+                mode:fnField('mode').value,quietMinutes:Number(fnField('quiet').value),maxMinutes:Number(fnField('max').value),
+                dailyTime:fnField('time').value,timezone:fnField('zone').value.trim(),alarm:fnField('alarm').checked,
+                baseline:Number(fnField('baseline').value),increase:Number(fnField('increase').value),
+                minimum:Number(fnField('minimum').value),dailyAfterAlarm:fnField('after').checked
+            };
+            if (bExternal) Object.assign(oValues,{server:fnField('server').value,url:fnField('url').value.trim(),
+                topic:fnField('topic').value.trim(),allowLocal:fnField('local').checked});
+            if (oValues.quietMinutes > oValues.maxMinutes || (oValues.enabled && (!oValues.levels.length
+                || (bExternal && (!oValues.topic || (oValues.server === 'private' && !oValues.url)))))) {
+                fnField('status').textContent = fnT('Invalid notification settings.');
+                return;
+            }
+            try {
+                new Intl.DateTimeFormat(undefined,{timeZone:oValues.timezone});
+            } catch {
+                fnField('status').textContent = fnT('Invalid notification settings.');
+                return;
+            }
+            bProfileBusy = true;
+            fnControls();
+            try {
+                const oBody = {values:oValues};
+                if (bExternal) Object.assign(oBody,{token:fnField('token').value,removeToken:fnField('remove').checked});
+                const oData = await fnStatsApi(sEndpoint,'PUT',oBody);
+                fnDisplay(oData);
+                fnField('status').textContent = fnT('Settings saved.');
+            } catch (oError) {
+                fnField('status').textContent = oError.message;
+            } finally {
+                bProfileBusy = false;
+                fnControls();
+            }
+        }
+
+
+        // -------------------------------------------------------------------
+        /**
+         * Odešle test výhradně na uložený cíl; nevkládá logová data do requestu.
+         * @returns {Promise<void>}
+         */
+        async function fnTest() {
+            if (fnField('test').disabled) return;
+            bProfileBusy = true;
+            fnControls();
+            try {
+                const oData = await fnStatsApi(sEndpoint+'/test','POST',{});
+                fnField('status').textContent = fnT(bExternal ? (oData.ok?'Test accepted by NTFY server.':'Test failed. Check the server, topic and token.') : (oData.ok?'Test sent to Nextcloud. Check your notification bell.':'Test failed. Check that the Nextcloud Notifications app is enabled.'));
+            } catch (oError) {
+                fnField('status').textContent = oError.message;
+            } finally {
+                bProfileBusy = false;
+                fnControls();
+            }
+        }
+
+
+        // -------------------------------------------------------------------
+        /**
+         * Připojí události formuláře kanálu jednou při inicializaci hlavního rozhraní.
+         * @returns {void}
+         */
+        function fnInit() {
+            fnField('form').addEventListener('submit',oEvent=>{oEvent.preventDefault();fnSave();});
+            fnField('form').addEventListener('input',oEvent=>{if(oEvent.target!==fnField('all')) fnChanged();});
+            fnField('all').addEventListener('change',()=>{
+                for (let nLevel=0;nLevel<5;nLevel++) fnField('level-'+nLevel).checked = fnField('all').checked;
+                fnChanged();
+            });
+            if (bExternal) {
+                fnField('remove').addEventListener('change',()=>{
+                    if (fnField('remove').checked) fnField('token').value = '';
+                    fnChanged();
+                });
+                fnField('token').addEventListener('input',()=>{
+                    if (fnField('token').value) fnField('remove').checked = false;
+                });
+            }
+            fnField('test').onclick = fnTest;
+            fnField('refresh').onclick = ()=>fnLoad(true);
+        }
+
+
+        return {init:fnInit,load:fnLoad};
     }
 
 
     // -------------------------------------------------------------------
     /**
-     * Zobrazí uložený profil bez tokenu a přehled stavu doručování.
-     * @param {object} oData Projekce API.
+     * Vykreslí čas plánu v jeho pásmu; nikdy nevyhodnotí uživatelský text jako HTML.
+     * @param {number} nTime Unix sekundy.
+     * @param {string} sZone Pásmo plánu.
+     * @returns {string} Čas nebo pomlčka.
+     */
+    function fnMaintenanceDate(nTime,sZone) {
+        try { return fnNtfyDate(nTime,sZone); }
+        catch { return '–'; }
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Bezpečně vloží dvojici popisek/hodnota do karty.
+     * @param {HTMLElement} hParent Rodič.
+     * @param {string} sLabel Lokalizační klíč.
+     * @param {string|number} mValue Zobrazená hodnota.
      * @returns {void}
      */
-    function fnNtfyDisplay(oData) {
-        oNtfy = oData;
-        const oValues = oData.settings;
-        const oChecks = {enabled:'enabled',local:'allowLocal',alarm:'alarm',after:'dailyAfterAlarm'};
-        for (const [sId,sKey] of Object.entries(oChecks)) fnEl('ntfy-'+sId).checked = oValues[sKey];
-        const oFields = {server:'server',url:'url',topic:'topic',mode:'mode',quiet:'quietMinutes',max:'maxMinutes',
-            time:'dailyTime',zone:'timezone',baseline:'baseline',increase:'increase',minimum:'minimum'};
-        for (const [sId,sKey] of Object.entries(oFields)) fnEl('ntfy-'+sId).value = oValues[sKey];
-        if (!oData.saved) fnEl('ntfy-zone').value = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-        for (let nLevel=0;nLevel<5;nLevel++) fnEl('ntfy-level-'+nLevel).checked = oValues.levels.includes(nLevel);
-        fnEl('ntfy-token').value = '';
-        fnEl('ntfy-token').placeholder = oData.hasToken ? '••••••••' : '';
-        fnEl('ntfy-remove').checked = false;
-        fnEl('ntfy-remove-row').hidden = !oData.hasToken;
-        fnEl('ntfy-state').hidden = !oValues.enabled;
-        fnEl('ntfy-pending').textContent = String(oData.pending);
-        fnEl('ntfy-pending-row').hidden = oValues.mode === 'daily';
-        fnEl('ntfy-window-row').hidden = oValues.mode === 'batch' && !oValues.alarm;
-        fnEl('ntfy-window').textContent = String(oData.windowCount ?? 0);
-        fnEl('ntfy-last').textContent = fnNtfyDate(oData.lastSent,oValues.timezone);
-        fnEl('ntfy-next-row').hidden = oValues.mode === 'batch' && !oValues.alarm;
-        fnEl('ntfy-next').textContent = fnNtfyDate(oData.nextDaily,oValues.timezone);
-        fnEl('ntfy-retry-row').hidden = !oData.retryAt;
-        fnEl('ntfy-retry').textContent = fnNtfyDate(oData.retryAt,oValues.timezone);
-        fnEl('ntfy-gap').hidden = !oValues.enabled || !oData.gap;
-        const oStatuses = {ready:'Notifications ready.',sent:'Notification accepted by server.',failed:'Notification failed; retry scheduled.',
-            sending:'Notification delivery pending.',collection:'Waiting for statistics collection.'};
-        fnEl('ntfy-status').textContent = oValues.enabled ? fnT(oStatuses[oData.status] || 'Notifications ready.') : fnT('Automatic notifications disabled.');
-        bNtfyDirty = false;
-        bNtfyLoaded = true;
-        fnNtfyControls();
+    function fnMaintenanceLine(hParent,sLabel,mValue) {
+        const hLine = document.createElement('div'), hLabel = document.createElement('span'), hValue = document.createElement('strong');
+        hLabel.textContent = fnT(sLabel);
+        hValue.textContent = mValue === null || mValue === undefined ? '–' : String(mValue);
+        hLine.append(hLabel,hValue);
+        hParent.append(hLine);
     }
 
 
     // -------------------------------------------------------------------
     /**
-     * Načte profil na vyžádání, bez automatického přepsání neuloženého formuláře.
-     * @param {boolean} bForce Výslovné obnovení.
+     * Vykreslí seznam plánů včetně příštího termínu a výsledku posledního běhu.
+     * @returns {void}
+     */
+    function fnRenderMaintenance() {
+        const hList = fnEl('maintenance-list');
+        hList.replaceChildren();
+        fnEl('maintenance-count').textContent = bMaintenanceLoaded ? aMaintenancePlans.length + ' / ' + nMaintenanceLimit : '';
+        if (bMaintenanceLoaded && !aMaintenancePlans.length) {
+            const hEmpty = document.createElement('p');
+            hEmpty.className = 'hc-log-muted';
+            hEmpty.textContent = fnT('No maintenance plans.');
+            hList.append(hEmpty);
+        }
+        for (const oPlan of aMaintenancePlans) {
+            const oValues = oPlan.values;
+            const hCard = document.createElement('article');
+            hCard.className = 'hc-log-maintenance-card';
+            const hHead = document.createElement('div'), hName = document.createElement('strong'), hState = document.createElement('span');
+            hHead.className = 'hc-log-maintenance-head';
+            hName.textContent = oValues.name;
+            hState.textContent = fnT(oValues.enabled ? 'Plan enabled' : 'Plan paused');
+            hState.className = 'hc-log-maintenance-state' + (oValues.enabled ? ' is-active' : '');
+            hHead.append(hName,hState);
+            const hLevels = document.createElement('div');
+            hLevels.className = 'hc-log-maintenance-chips';
+            for (const nLevel of oValues.levels) {
+                const hChip = document.createElement('span');
+                hChip.textContent = fnT(aLevels[nLevel]);
+                hChip.style.backgroundColor = oSettings['color'+nLevel];
+                hChip.style.color = fnContrast(oSettings['color'+nLevel]);
+                hLevels.append(hChip);
+            }
+            const hDescription = document.createElement('div');
+            hDescription.className = 'hc-log-maintenance-details';
+            fnMaintenanceLine(hDescription,'Action',fnT(oMaintenanceActions[oValues.action]));
+            const sFrequency = oValues.frequency === 'daily' ? fnT('Daily') : fnT('Weekly') + ' · ' + fnT(aMaintenanceDays[oValues.weekday-1]);
+            fnMaintenanceLine(hDescription,'Frequency',sFrequency+' · '+oValues.time+' ('+oValues.timezone+')');
+            fnMaintenanceLine(hDescription,'Next run',fnMaintenanceDate(oPlan.next,oValues.timezone));
+            if (oPlan.last) {
+                const oLast = oPlan.last;
+                const oStatuses = {running:'Running',ok:'Completed',failed:'Failed',interrupted:'Interrupted'};
+                fnMaintenanceLine(hDescription,'Last run',fnMaintenanceDate(oLast.started,oValues.timezone) + ' · ' + fnT(oStatuses[oLast.status] ?? 'Failed'));
+                if (oLast.matched !== null && oLast.matched !== undefined) fnMaintenanceLine(hDescription,'Matching records',oLast.matched);
+                if (oLast.removed !== null && oLast.removed !== undefined) fnMaintenanceLine(hDescription,'Removed records',oLast.removed);
+                if (oLast.skipped !== null && oLast.skipped !== undefined) fnMaintenanceLine(hDescription,'Skipped records',oLast.skipped);
+                if (oLast.backup) fnMaintenanceLine(hDescription,'Backup',oLast.backup);
+                if (oLast.recovery) fnMaintenanceLine(hDescription,'Recovery file',oLast.recovery);
+                if (oLast.error || oLast.warning) {
+                    const hWarning = document.createElement('p');
+                    hWarning.className = 'hc-log-cleanup-warning';
+                    hWarning.textContent = fnT(oLast.error || 'Maintenance run needs review.');
+                    hDescription.append(hWarning);
+                }
+            } else fnMaintenanceLine(hDescription,'Last run','–');
+            const hActions = document.createElement('div');
+            hActions.className = 'hc-log-maintenance-actions';
+            const hEdit = document.createElement('button'), hDelete = document.createElement('button');
+            hEdit.type = hDelete.type = 'button';
+            hEdit.textContent = fnT('Edit plan'); hDelete.textContent = fnT('Remove plan');
+            hEdit.disabled = hDelete.disabled = bMaintenanceBusy || !fnEl('maintenance-form').hidden;
+            hEdit.onclick = () => fnEditMaintenance(oPlan);
+            hDelete.onclick = () => fnRemoveMaintenance(oPlan);
+            hActions.append(hEdit,hDelete);
+            hCard.append(hHead,hLevels,hDescription,hActions);
+            hList.append(hCard);
+        }
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Aktualizuje dostupnost a povinné potvrzení podle zvolené akce.
+     * @returns {void}
+     */
+    function fnMaintenanceControls() {
+        const bOpen = !fnEl('maintenance-form').hidden;
+        const bConfirm = fnEl('maintenance-enabled').checked && fnEl('maintenance-action').value !== 'backup';
+        fnEl('maintenance-weekday-row').hidden = fnEl('maintenance-frequency').value !== 'weekly';
+        fnEl('maintenance-confirmation').hidden = !bConfirm;
+        if (!bConfirm) fnEl('maintenance-confirm').checked = false;
+        fnEl('maintenance-fields').disabled = bMaintenanceBusy;
+        fnEl('maintenance-save').disabled = bMaintenanceBusy || (bConfirm && !fnEl('maintenance-confirm').checked);
+        fnEl('maintenance-add').disabled = bMaintenanceBusy || !bMaintenanceLoaded || bOpen || aMaintenancePlans.length >= nMaintenanceLimit;
+        fnEl('maintenance-refresh').disabled = bMaintenanceBusy || bOpen;
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Zpracuje odpověď seznamu a odmítne neúplný výsledek.
+     * @param {object} oData Odpověď API.
+     * @returns {void}
+     */
+    function fnAcceptMaintenance(oData) {
+        if (!Array.isArray(oData.plans) || !Number.isInteger(oData.limit) || oData.limit < 1 ||
+            oData.plans.length > oData.limit || oData.plans.some(oPlan => !oPlan?.values || !Array.isArray(oPlan.values.levels) ||
+            !Object.hasOwn(oMaintenanceActions,oPlan.values.action))) throw new Error(fnT('Maintenance unavailable.'));
+        aMaintenancePlans = oData.plans;
+        nMaintenanceLimit = oData.limit;
+        bMaintenanceLoaded = true;
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Načte uložené plány. Rozpracovaný formulář nikdy nepřepisuje.
      * @returns {Promise<void>}
      */
-    async function fnLoadNotifications(bForce=false) {
-        if (bNtfyBusy || (bNtfyDirty && !bForce)) return;
-        bNtfyBusy = true;
-        fnNtfyControls();
+    async function fnLoadMaintenance() {
+        if (bMaintenanceBusy || !fnEl('maintenance-form').hidden) return;
+        bMaintenanceBusy = true; fnMaintenanceControls(); fnRenderMaintenance();
         try {
-            fnNtfyDisplay(await fnStatsApi('notifications'));
+            fnAcceptMaintenance(await fnStatsApi('maintenance-plans'));
+            fnEl('maintenance-status').textContent = '';
         } catch (oError) {
-            fnEl('ntfy-status').textContent = oError.message;
-        } finally {
-            bNtfyBusy = false;
-            fnNtfyControls();
-        }
+            bMaintenanceLoaded = false; aMaintenancePlans = [];
+            fnEl('maintenance-status').textContent = oError.message;
+        } finally { bMaintenanceBusy = false; fnMaintenanceControls(); fnRenderMaintenance(); }
     }
 
 
     // -------------------------------------------------------------------
     /**
-     * Označí změněné nastavení a vyžádá uložení před testovacím odesláním.
+     * Otevře čistý nový nebo existující plán.
+     * @param {object|null} oPlan Existující plán.
      * @returns {void}
      */
-    function fnNtfyChanged() {
-        if (!bNtfyLoaded || bNtfyBusy) return;
-        bNtfyDirty = true;
-        fnNtfyControls();
+    function fnEditMaintenance(oPlan=null) {
+        if (bMaintenanceBusy || !bMaintenanceLoaded || !fnEl('maintenance-form').hidden) return;
+        oMaintenanceEdit = oPlan;
+        const oValues = oPlan?.values ?? {name:'',enabled:false,levels:[],action:'backup',frequency:'weekly',weekday:1,time:'03:00',
+            timezone:Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'};
+        fnEl('maintenance-edit-title').textContent = fnT(oPlan ? 'Edit plan' : 'Add plan');
+        for (const sKey of ['name','action','frequency','weekday','time','timezone']) fnEl('maintenance-'+sKey).value = String(oValues[sKey]);
+        fnEl('maintenance-enabled').checked = oValues.enabled;
+        for (let nLevel=0;nLevel<5;++nLevel) fnEl('maintenance-level-'+nLevel).checked = oValues.levels.includes(nLevel);
+        fnEl('maintenance-confirm').checked = false;
+        fnEl('maintenance-status').textContent = '';
+        fnEl('maintenance-form').hidden = false;
+        fnMaintenanceControls(); fnRenderMaintenance(); fnEl('maintenance-name').focus();
     }
 
 
     // -------------------------------------------------------------------
     /**
-     * Uloží celý validovaný profil přes interní API, nikoli do prohlížeče.
-     * @returns {Promise<void>}
-     */
-    async function fnSaveNotifications() {
-        if (!bNtfyLoaded || bNtfyBusy) return;
-        const oValues = {
-            enabled:fnEl('ntfy-enabled').checked,server:fnEl('ntfy-server').value,url:fnEl('ntfy-url').value.trim(),
-            topic:fnEl('ntfy-topic').value.trim(),allowLocal:fnEl('ntfy-local').checked,
-            levels:aLevels.map((sLevel,nLevel)=>nLevel).filter(nLevel=>fnEl('ntfy-level-'+nLevel).checked),
-            mode:fnEl('ntfy-mode').value,quietMinutes:Number(fnEl('ntfy-quiet').value),maxMinutes:Number(fnEl('ntfy-max').value),
-            dailyTime:fnEl('ntfy-time').value,timezone:fnEl('ntfy-zone').value.trim(),alarm:fnEl('ntfy-alarm').checked,
-            baseline:Number(fnEl('ntfy-baseline').value),increase:Number(fnEl('ntfy-increase').value),
-            minimum:Number(fnEl('ntfy-minimum').value),dailyAfterAlarm:fnEl('ntfy-after').checked
-        };
-        if (oValues.quietMinutes > oValues.maxMinutes || (oValues.enabled && (!oValues.topic || !oValues.levels.length
-            || (oValues.server === 'private' && !oValues.url)))) {
-            fnEl('ntfy-status').textContent = fnT('Invalid notification settings.');
-            return;
-        }
-        try {
-            new Intl.DateTimeFormat(undefined,{timeZone:oValues.timezone});
-        } catch {
-            fnEl('ntfy-status').textContent = fnT('Invalid notification settings.');
-            return;
-        }
-        bNtfyBusy = true;
-        fnNtfyControls();
-        try {
-            const oData = await fnStatsApi('notifications','PUT',{values:oValues,token:fnEl('ntfy-token').value,
-                removeToken:fnEl('ntfy-remove').checked});
-            fnNtfyDisplay(oData);
-            fnEl('ntfy-status').textContent = fnT('Settings saved.');
-        } catch (oError) {
-            fnEl('ntfy-status').textContent = oError.message;
-        } finally {
-            bNtfyBusy = false;
-            fnNtfyControls();
-        }
-    }
-
-
-    // -------------------------------------------------------------------
-    /**
-     * Odešle test výhradně na uložený cíl; nevkládá logová data do requestu.
-     * @returns {Promise<void>}
-     */
-    async function fnTestNotifications() {
-        if (fnEl('ntfy-test').disabled) return;
-        bNtfyBusy = true;
-        fnNtfyControls();
-        try {
-            const oData = await fnStatsApi('notifications/test','POST',{});
-            fnEl('ntfy-status').textContent = fnT(oData.ok?'Test accepted by NTFY server.':'Test failed. Check the server, topic and token.');
-        } catch (oError) {
-            fnEl('ntfy-status').textContent = oError.message;
-        } finally {
-            bNtfyBusy = false;
-            fnNtfyControls();
-        }
-    }
-
-
-    // -------------------------------------------------------------------
-    /**
-     * Připojí události formuláře NTFY jednou při inicializaci hlavního rozhraní.
+     * Zavře formulář bez změny uložených dat.
      * @returns {void}
      */
-    function fnInitNotifications() {
-        fnEl('ntfy-form').addEventListener('submit',oEvent=>{oEvent.preventDefault();fnSaveNotifications();});
-        fnEl('ntfy-form').addEventListener('input',oEvent=>{if(oEvent.target!==fnEl('ntfy-all')) fnNtfyChanged();});
-        fnEl('ntfy-all').addEventListener('change',()=>{
-            for (let nLevel=0;nLevel<5;nLevel++) fnEl('ntfy-level-'+nLevel).checked = fnEl('ntfy-all').checked;
-            fnNtfyChanged();
+    function fnCloseMaintenance() {
+        oMaintenanceEdit = null;
+        fnEl('maintenance-form').hidden = true;
+        fnEl('maintenance-confirm').checked = false;
+        fnMaintenanceControls(); fnRenderMaintenance();
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Uloží pouze konfiguraci; server provede první běh až v příštím termínu.
+     * @param {Event} oEvent Odeslání formuláře.
+     * @returns {Promise<void>}
+     */
+    async function fnSaveMaintenance(oEvent) {
+        oEvent.preventDefault();
+        if (bMaintenanceBusy || fnEl('maintenance-form').hidden) return;
+        const aSelected = aLevels.map((sLevel,nLevel)=>nLevel).filter(nLevel=>fnEl('maintenance-level-'+nLevel).checked);
+        const oValues = {name:fnEl('maintenance-name').value.trim(),enabled:fnEl('maintenance-enabled').checked,levels:aSelected,
+            action:fnEl('maintenance-action').value,frequency:fnEl('maintenance-frequency').value,weekday:Number(fnEl('maintenance-weekday').value),
+            time:fnEl('maintenance-time').value,timezone:fnEl('maintenance-timezone').value.trim()};
+        if (!aSelected.length) { fnEl('maintenance-status').textContent = fnT('Select at least one level.'); return; }
+        if (!oValues.name || !oValues.time || !oValues.timezone || (oValues.enabled && oValues.action !== 'backup' && !fnEl('maintenance-confirm').checked)) {
+            fnEl('maintenance-status').textContent = fnT('Invalid maintenance plan.'); return;
+        }
+        bMaintenanceBusy = true; fnMaintenanceControls(); fnRenderMaintenance();
+        try {
+            fnAcceptMaintenance(await fnStatsApi('maintenance-plans','PUT',{id:oMaintenanceEdit?.id ?? '',revision:oMaintenanceEdit?.revision ?? 0,
+                values:oValues,confirmed:fnEl('maintenance-confirm').checked}));
+            fnCloseMaintenance();
+            fnEl('maintenance-status').textContent = fnT('Settings saved.');
+        } catch (oError) { fnEl('maintenance-status').textContent = oError.message; }
+        finally { bMaintenanceBusy = false; fnMaintenanceControls(); fnRenderMaintenance(); }
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Odstraní jen plán po potvrzení, nikdy jeho log nebo zálohy.
+     * @param {object} oPlan Plán.
+     * @returns {Promise<void>}
+     */
+    async function fnRemoveMaintenance(oPlan) {
+        if (bMaintenanceBusy || !fnEl('maintenance-form').hidden || !window.confirm(fnT('Remove this plan? Existing backups remain.'))) return;
+        bMaintenanceBusy = true; fnMaintenanceControls(); fnRenderMaintenance();
+        try {
+            fnAcceptMaintenance(await fnStatsApi('maintenance-plans/remove','POST',{id:oPlan.id,revision:oPlan.revision}));
+            fnEl('maintenance-status').textContent = fnT('Settings saved.');
+        } catch (oError) { fnEl('maintenance-status').textContent = oError.message; }
+        finally { bMaintenanceBusy = false; fnMaintenanceControls(); fnRenderMaintenance(); }
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Napojí formulář a resetuje potvrzení při každé změně parametrů.
+     * @returns {void}
+     */
+    function fnInitMaintenance() {
+        fnEl('maintenance-add').onclick = () => fnEditMaintenance();
+        fnEl('maintenance-refresh').onclick = fnLoadMaintenance;
+        fnEl('maintenance-cancel').onclick = fnCloseMaintenance;
+        fnEl('maintenance-form').onsubmit = fnSaveMaintenance;
+        fnEl('maintenance-form').addEventListener('input',oEvent => {
+            if (oEvent.target !== fnEl('maintenance-confirm')) fnEl('maintenance-confirm').checked = false;
+            fnMaintenanceControls();
         });
-        fnEl('ntfy-remove').addEventListener('change',()=>{
-            if (fnEl('ntfy-remove').checked) fnEl('ntfy-token').value = '';
-            fnNtfyChanged();
-        });
-        fnEl('ntfy-token').addEventListener('input',()=>{
-            if (fnEl('ntfy-token').value) fnEl('ntfy-remove').checked = false;
-        });
-        fnEl('ntfy-test').onclick = fnTestNotifications;
-        fnEl('ntfy-refresh').onclick = ()=>fnLoadNotifications(true);
+        fnMaintenanceControls();
     }
 
 
@@ -1505,7 +1788,10 @@ function fnStartLogManager() {
         fnEl('stat-collect').onclick=()=>fnLoadStatistics(true);
         fnEl('stat-note-save').onclick=fnSaveNote;
         fnEl('stat-note-close').onclick=()=>{fnEl('stat-note-edit').hidden=true;};
-        fnInitNotifications();
+        oNotificationForms.notifications = fnNotificationForm('ntfy','notifications');
+        oNotificationForms['native-notifications'] = fnNotificationForm('native','native-notifications');
+        for (const oForm of Object.values(oNotificationForms)) oForm.init();
+        fnInitMaintenance();
         fnEl('policy-save').onclick=fnSavePolicy;
         await fnLoadPolicy();
         hRoot.addEventListener('keydown',oEvent=>{

@@ -3,6 +3,7 @@
  * Validace osobních nastavení NTFY a cílové adresy.
  * Předpony: a pole, s řetězec, n číslo, b bool.
  * 2026-12-21 / 1.0.18: první verze.
+ * 2026-12-22 / 1.0.24: společná validace nezávislých kanálů.
  */
 declare(strict_types=1);
 namespace OCA\HcHclogmanager\Service;
@@ -13,16 +14,24 @@ final class NotificationSettings {
     // -------------------------------------------------------------------
     /**
      * Vrátí bezpečné výchozí hodnoty, vše vypnuto.
+     * @param string $sChannel Kanál ntfy nebo native.
      * @return array Nastavení bez přihlašovacího tokenu.
      */
-    public static function defaults(): array {
-        return [
+    public static function defaults(string $sChannel = 'ntfy'): array {
+        if (!in_array($sChannel, ['ntfy', 'native'], true)) {
+            throw new \InvalidArgumentException('Invalid notification settings.');
+        }
+        $aDefaults = [
             'enabled' => false, 'server' => 'public', 'url' => '', 'topic' => '',
             'allowLocal' => false, 'levels' => [2, 3, 4], 'mode' => 'batch',
             'quietMinutes' => 5, 'maxMinutes' => 15, 'dailyTime' => '20:00',
             'timezone' => 'UTC', 'alarm' => false, 'baseline' => 30,
             'increase' => 100, 'minimum' => 5, 'dailyAfterAlarm' => false,
         ];
+        if ($sChannel === 'native') {
+            unset($aDefaults['server'], $aDefaults['url'], $aDefaults['topic'], $aDefaults['allowLocal']);
+        }
+        return $aDefaults;
     }
 
 
@@ -30,14 +39,15 @@ final class NotificationSettings {
     /**
      * Ověří celý formulář a nepřijme cizí pole nebo implicitní přetypování.
      * @param array $aInput Nastavení z API nebo úložiště.
+     * @param string $sChannel Kanál ntfy nebo native.
      * @return array Normalizované hodnoty; neplatná data vyvolají výjimku.
      */
-    public static function validate(array $aInput): array {
-        $aDefaults = self::defaults();
+    public static function validate(array $aInput, string $sChannel = 'ntfy'): array {
+        $aDefaults = self::defaults($sChannel);
         if (array_diff_key($aInput, $aDefaults) || array_diff_key($aDefaults, $aInput)) {
             throw new \InvalidArgumentException('Invalid notification settings.');
         }
-        foreach (['enabled', 'allowLocal', 'alarm', 'dailyAfterAlarm'] as $sKey) {
+        foreach ($sChannel === 'ntfy' ? ['enabled', 'allowLocal', 'alarm', 'dailyAfterAlarm'] : ['enabled', 'alarm', 'dailyAfterAlarm'] as $sKey) {
             if (!is_bool($aInput[$sKey])) {
                 throw new \InvalidArgumentException('Invalid notification settings.');
             }
@@ -50,7 +60,7 @@ final class NotificationSettings {
             }
         }
         if ($aInput['quietMinutes'] > $aInput['maxMinutes']
-            || !in_array($aInput['server'], ['public', 'private'], true)
+            || ($sChannel === 'ntfy' && !in_array($aInput['server'], ['public', 'private'], true))
             || !in_array($aInput['mode'], ['batch', 'daily', 'both'], true)
             || !is_string($aInput['dailyTime'])
             || !preg_match('/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/D', $aInput['dailyTime'])
@@ -69,6 +79,9 @@ final class NotificationSettings {
         }
         $aInput['levels'] = array_values(array_unique($aInput['levels']));
         sort($aInput['levels']);
+        if ($sChannel === 'native') {
+            return array_replace($aDefaults, $aInput);
+        }
         if (!is_string($aInput['topic']) || !is_string($aInput['url'])) {
             throw new \InvalidArgumentException('Invalid notification settings.');
         }

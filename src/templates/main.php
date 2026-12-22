@@ -15,7 +15,9 @@
  * 2026-12-21 / 1.0.18: samostatná osobní karta NTFY.
  * 2026-12-21 / 1.0.19: popisek bez chybného formátovacího znaku procenta.
  * 2026-12-21 / 1.0.20: osobní formát data a času s ukázkou.
- * 2026-12-21 / 1.0.22: společná volba chyb i kritických. */
+ * 2026-12-21 / 1.0.22: společná volba chyb i kritických.
+ * 2026-12-21 / 1.0.23: karta plánů údržby.
+ * 2026-12-22 / 1.0.24: volitelné nativní notifikace. */
 declare(strict_types=1);
 use OCP\Util;
 if ($_['coreEnabled']) {
@@ -157,7 +159,7 @@ $aLevels = ['Debug','Info','Warning','Error','Fatal'];
     <div id="hc-log-settings-host" hidden>
         <section id="hc-log-settings" class="hc-log-settings-card">
             <div class="hc-log-settings-tabs" role="tablist" aria-label="<?php p($l->t('Settings')); ?>">
-                <?php foreach (['display'=>'Display','export'=>'Backup and export','cleanup'=>'Delete log','notifications'=>'NTFY notifications','about'=>'About'] as $sTab => $sLabel): ?>
+                <?php foreach (['display'=>'Display','export'=>'Backup and export','cleanup'=>'Delete log','maintenance'=>'Maintenance plans','notifications'=>'NTFY notifications','native-notifications'=>'Nextcloud notifications','about'=>'About'] as $sTab => $sLabel): ?>
                     <button type="button" id="hc-log-tab-<?php p($sTab); ?>" role="tab" aria-controls="hc-log-panel-<?php p($sTab); ?>" aria-selected="<?php p($sTab === 'display' ? 'true' : 'false'); ?>" tabindex="<?php p($sTab === 'display' ? '0' : '-1'); ?>"><?php p($l->t($sLabel)); ?></button>
                 <?php endforeach; ?>
             </div>
@@ -256,86 +258,156 @@ $aLevels = ['Debug','Info','Warning','Error','Fatal'];
                 </div>
                 <p id="hc-log-cleanup-status" role="status" aria-live="polite"></p>
             </div>
-            <div id="hc-log-panel-notifications" class="hc-log-settings-panel" role="tabpanel" aria-labelledby="hc-log-tab-notifications" hidden>
-                <form id="hc-log-ntfy-form" class="hc-log-ntfy-form">
-                    <fieldset id="hc-log-ntfy-fields" class="hc-log-ntfy-fields" disabled>
-                        <legend><?php p($l->t('NTFY notifications')); ?></legend>
-                        <label class="hc-log-checkbox"><input type="checkbox" id="hc-log-ntfy-enabled"><?php p($l->t('Enable automatic notifications')); ?></label>
+            <div id="hc-log-panel-maintenance" class="hc-log-settings-panel" role="tabpanel" aria-labelledby="hc-log-tab-maintenance" hidden>
+                <p class="hc-log-muted"><?php p($l->t('Global plans for all administrators. Runs via Nextcloud cron; times are approximate.')); ?></p>
+                <div class="hc-log-maintenance-actions">
+                    <button type="button" class="primary" id="hc-log-maintenance-add" disabled><?php p($l->t('Add plan')); ?></button>
+                    <button type="button" id="hc-log-maintenance-refresh"><?php p($l->t('Refresh')); ?></button>
+                    <span id="hc-log-maintenance-count" class="hc-log-muted"></span>
+                </div>
+                <p id="hc-log-maintenance-status" role="status" aria-live="polite"></p>
+                <form id="hc-log-maintenance-form" hidden>
+                    <fieldset id="hc-log-maintenance-fields" class="hc-log-maintenance-fields">
+                        <legend id="hc-log-maintenance-edit-title"><?php p($l->t('Add plan')); ?></legend>
+                        <label><?php p($l->t('Plan name')); ?><input type="text" id="hc-log-maintenance-name" maxlength="80" required></label>
+                        <label class="hc-log-checkbox"><input type="checkbox" id="hc-log-maintenance-enabled"><?php p($l->t('Enable plan')); ?></label>
+                        <fieldset>
+                            <legend><?php p($l->t('Selected levels only')); ?></legend>
+                            <div class="hc-log-maintenance-levels">
+                                <?php foreach ($aLevels as $nLevel => $sLevel): ?>
+                                    <label class="hc-log-checkbox"><input type="checkbox" id="hc-log-maintenance-level-<?php p($nLevel); ?>"><?php p($l->t($sLevel)); ?></label>
+                                <?php endforeach; ?>
+                            </div>
+                        </fieldset>
+                        <div class="hc-log-maintenance-grid">
+                            <label><?php p($l->t('Action')); ?>
+                                <select id="hc-log-maintenance-action">
+                                    <option value="backup"><?php p($l->t('Backup only')); ?></option>
+                                    <option value="delete"><?php p($l->t('Delete only')); ?></option>
+                                    <option value="backup_delete"><?php p($l->t('Backup then delete')); ?></option>
+                                </select>
+                            </label>
+                            <label><?php p($l->t('Frequency')); ?>
+                                <select id="hc-log-maintenance-frequency">
+                                    <option value="daily"><?php p($l->t('Daily')); ?></option>
+                                    <option value="weekly"><?php p($l->t('Weekly')); ?></option>
+                                </select>
+                            </label>
+                            <label id="hc-log-maintenance-weekday-row"><?php p($l->t('Day of week')); ?>
+                                <select id="hc-log-maintenance-weekday">
+                                    <?php foreach (['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'] as $nDay => $sDay): ?>
+                                        <option value="<?php p($nDay+1); ?>"><?php p($l->t($sDay)); ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </label>
+                            <label><?php p($l->t('Time')); ?><input type="time" id="hc-log-maintenance-time" value="03:00" required></label>
+                            <label class="hc-log-maintenance-zone"><?php p($l->t('Time zone')); ?>
+                                <input type="text" id="hc-log-maintenance-timezone" list="hc-log-maintenance-zones" maxlength="80" required value="UTC">
+                                <datalist id="hc-log-maintenance-zones">
+                                    <?php foreach (\DateTimeZone::listIdentifiers(\DateTimeZone::ALL_WITH_BC) as $sZone): ?><option value="<?php p($sZone); ?>"></option><?php endforeach; ?>
+                                </datalist>
+                            </label>
+                        </div>
+                        <p class="hc-log-muted"><?php p($l->t('Selected levels across the entire active log; unreadable records are preserved. Managed backup retention applies.')); ?></p>
+                        <div id="hc-log-maintenance-confirmation" hidden>
+                            <p class="hc-log-cleanup-warning"><?php p($l->t('Experimental live cleanup: concurrent writes may remain in the private recovery file. Check it before removing it.')); ?></p>
+                            <label class="hc-log-checkbox"><input type="checkbox" id="hc-log-maintenance-confirm"><?php p($l->t('I authorize this plan to automatically delete the selected levels with the chosen backup option.')); ?></label>
+                        </div>
+                        <div class="hc-log-maintenance-actions">
+                            <button type="submit" class="primary" id="hc-log-maintenance-save"><?php p($l->t('Save settings')); ?></button>
+                            <button type="button" id="hc-log-maintenance-cancel"><?php p($l->t('Cancel')); ?></button>
+                        </div>
+                    </fieldset>
+                </form>
+                <div id="hc-log-maintenance-list" class="hc-log-maintenance-list"></div>
+            </div>
+            <?php foreach (['ntfy'=>'notifications','native'=>'native-notifications'] as $sChannel => $sNotificationTab): ?>
+            <div id="hc-log-panel-<?php p($sNotificationTab); ?>" class="hc-log-settings-panel" role="tabpanel" aria-labelledby="hc-log-tab-<?php p($sNotificationTab); ?>" hidden>
+                <form id="hc-log-<?php p($sChannel); ?>-form" class="hc-log-ntfy-form">
+                    <fieldset id="hc-log-<?php p($sChannel); ?>-fields" class="hc-log-ntfy-fields" disabled>
+                        <legend><?php p($l->t($sChannel === 'ntfy' ? 'NTFY notifications' : 'Nextcloud notifications')); ?></legend>
+                        <label class="hc-log-checkbox"><input type="checkbox" id="hc-log-<?php p($sChannel); ?>-enabled"><?php p($l->t('Enable automatic notifications')); ?></label>
                         <p class="hc-log-muted"><?php p($l->t('Personal settings for this administrator. Only severity counts are sent, never log details.')); ?></p>
+                        <?php if ($sChannel === 'native'): ?>
+                            <p class="hc-log-muted"><?php p($l->t('Notifications appear in your Nextcloud notification bell. No external server or token is needed.')); ?></p>
+                        <?php endif; ?>
                         <div class="hc-log-ntfy-grid">
+                            <?php if ($sChannel === 'ntfy'): ?>
                             <fieldset>
                                 <legend><?php p($l->t('Notification destination')); ?></legend>
                                 <label><?php p($l->t('Server')); ?>
-                                    <select id="hc-log-ntfy-server">
+                                    <select id="hc-log-<?php p($sChannel); ?>-server">
                                         <option value="public"><?php p($l->t('Public server')); ?> (ntfy.sh)</option>
                                         <option value="private"><?php p($l->t('Private server')); ?></option>
                                     </select>
                                 </label>
-                                <div id="hc-log-ntfy-private" hidden>
-                                    <label><?php p($l->t('Private server URL')); ?><input type="url" id="hc-log-ntfy-url" placeholder="https://ntfy.example.org" maxlength="512"></label>
-                                    <label class="hc-log-checkbox"><input type="checkbox" id="hc-log-ntfy-local"><?php p($l->t('Allow local network destination')); ?></label>
+                                <div id="hc-log-<?php p($sChannel); ?>-private" hidden>
+                                    <label><?php p($l->t('Private server URL')); ?><input type="url" id="hc-log-<?php p($sChannel); ?>-url" placeholder="https://ntfy.example.org" maxlength="512"></label>
+                                    <label class="hc-log-checkbox"><input type="checkbox" id="hc-log-<?php p($sChannel); ?>-local"><?php p($l->t('Allow local network destination')); ?></label>
                                 </div>
-                                <label><?php p($l->t('Topic')); ?><input type="text" id="hc-log-ntfy-topic" maxlength="64" autocomplete="off" spellcheck="false"></label>
-                                <label><?php p($l->t('Access token (optional)')); ?><input id="hc-log-ntfy-token" type="password" maxlength="512" autocomplete="new-password"></label>
-                                <label id="hc-log-ntfy-remove-row" class="hc-log-checkbox" hidden><input type="checkbox" id="hc-log-ntfy-remove"><?php p($l->t('Remove saved token')); ?></label>
+                                <label><?php p($l->t('Topic')); ?><input type="text" id="hc-log-<?php p($sChannel); ?>-topic" maxlength="64" autocomplete="off" spellcheck="false"></label>
+                                <label><?php p($l->t('Access token (optional)')); ?><input id="hc-log-<?php p($sChannel); ?>-token" type="password" maxlength="512" autocomplete="new-password"></label>
+                                <label id="hc-log-<?php p($sChannel); ?>-remove-row" class="hc-log-checkbox" hidden><input type="checkbox" id="hc-log-<?php p($sChannel); ?>-remove"><?php p($l->t('Remove saved token')); ?></label>
                                 <p class="hc-log-muted"><?php p($l->t('Use a hard-to-guess or protected topic. Tokens require HTTPS.')); ?></p>
                             </fieldset>
+                            <?php endif; ?>
                             <fieldset>
                                 <legend><?php p($l->t('Notification levels')); ?></legend>
-                                <label class="hc-log-checkbox"><input type="checkbox" id="hc-log-ntfy-all"><?php p($l->t('All levels')); ?></label>
+                                <label class="hc-log-checkbox"><input type="checkbox" id="hc-log-<?php p($sChannel); ?>-all"><?php p($l->t('All levels')); ?></label>
                                 <?php foreach ($aLevels as $nLevel => $sLevel): ?>
-                                    <label class="hc-log-checkbox"><input type="checkbox" id="hc-log-ntfy-level-<?php p($nLevel); ?>"><?php p($l->t($sLevel)); ?></label>
+                                    <label class="hc-log-checkbox"><input type="checkbox" id="hc-log-<?php p($sChannel); ?>-level-<?php p($nLevel); ?>"><?php p($l->t($sLevel)); ?></label>
                                 <?php endforeach; ?>
                                 <label><?php p($l->t('Delivery mode')); ?>
-                                    <select id="hc-log-ntfy-mode">
+                                    <select id="hc-log-<?php p($sChannel); ?>-mode">
                                         <option value="batch"><?php p($l->t('Batched notifications')); ?></option>
                                         <option value="daily"><?php p($l->t('Daily report')); ?></option>
                                         <option value="both"><?php p($l->t('Batches and daily report')); ?></option>
                                     </select>
                                 </label>
                             </fieldset>
-                            <fieldset id="hc-log-ntfy-batching">
+                            <fieldset id="hc-log-<?php p($sChannel); ?>-batching">
                                 <legend><?php p($l->t('Batched notifications')); ?></legend>
-                                <label><?php p($l->t('Quiet time (minutes)')); ?><input type="number" id="hc-log-ntfy-quiet" min="0" max="1440" step="1"></label>
-                                <label><?php p($l->t('Maximum wait (minutes)')); ?><input type="number" id="hc-log-ntfy-max" min="1" max="1440" step="1"></label>
+                                <label><?php p($l->t('Quiet time (minutes)')); ?><input type="number" id="hc-log-<?php p($sChannel); ?>-quiet" min="0" max="1440" step="1"></label>
+                                <label><?php p($l->t('Maximum wait (minutes)')); ?><input type="number" id="hc-log-<?php p($sChannel); ?>-max" min="1" max="1440" step="1"></label>
                                 <p class="hc-log-muted"><?php p($l->t('New entries restart the quiet time, but never extend the maximum wait.')); ?></p>
                             </fieldset>
-                            <fieldset id="hc-log-ntfy-schedule">
+                            <fieldset id="hc-log-<?php p($sChannel); ?>-schedule">
                                 <legend><?php p($l->t('Daily reporting window')); ?></legend>
-                                <label><?php p($l->t('Daily time')); ?><input type="time" id="hc-log-ntfy-time" required></label>
-                                <label><?php p($l->t('Time zone')); ?><input type="text" id="hc-log-ntfy-zone" maxlength="80" placeholder="Europe/Prague" required spellcheck="false"></label>
+                                <label><?php p($l->t('Daily time')); ?><input type="time" id="hc-log-<?php p($sChannel); ?>-time" required></label>
+                                <label><?php p($l->t('Time zone')); ?><input type="text" id="hc-log-<?php p($sChannel); ?>-zone" maxlength="80" placeholder="Europe/Prague" required spellcheck="false"></label>
                                 <p class="hc-log-muted"><?php p($l->t('Delivery runs via Nextcloud cron; times are approximate.')); ?></p>
                             </fieldset>
                             <fieldset class="hc-log-ntfy-alarm">
                                 <legend><?php p($l->t('Log volume alarm')); ?></legend>
-                                <label class="hc-log-checkbox"><input type="checkbox" id="hc-log-ntfy-alarm"><?php p($l->t('Send an immediate alarm above the daily limit')); ?></label>
-                                <div id="hc-log-ntfy-alarm-options" class="hc-log-ntfy-alarm-options" hidden>
-                                    <label><?php p($l->t('Normal daily count')); ?><input type="number" id="hc-log-ntfy-baseline" min="0" max="100000000" step="1"></label>
-                                    <label><?php p($l->t('Percentage increase')); ?><input type="number" id="hc-log-ntfy-increase" min="0" max="10000" step="1"></label>
-                                    <label><?php p($l->t('Minimum alarm count')); ?><input type="number" id="hc-log-ntfy-minimum" min="1" max="100000000" step="1"></label>
-                                    <p class="hc-log-ntfy-threshold"><?php p($l->t('Alarm at')); ?>: <strong id="hc-log-ntfy-threshold">–</strong></p>
-                                    <label id="hc-log-ntfy-after-row" class="hc-log-checkbox hc-log-ntfy-wide"><input type="checkbox" id="hc-log-ntfy-after"><?php p($l->t('Also send the daily report after an alarm')); ?></label>
+                                <label class="hc-log-checkbox"><input type="checkbox" id="hc-log-<?php p($sChannel); ?>-alarm"><?php p($l->t('Send an immediate alarm above the daily limit')); ?></label>
+                                <div id="hc-log-<?php p($sChannel); ?>-alarm-options" class="hc-log-ntfy-alarm-options" hidden>
+                                    <label><?php p($l->t('Normal daily count')); ?><input type="number" id="hc-log-<?php p($sChannel); ?>-baseline" min="0" max="100000000" step="1"></label>
+                                    <label><?php p($l->t('Percentage increase')); ?><input type="number" id="hc-log-<?php p($sChannel); ?>-increase" min="0" max="10000" step="1"></label>
+                                    <label><?php p($l->t('Minimum alarm count')); ?><input type="number" id="hc-log-<?php p($sChannel); ?>-minimum" min="1" max="100000000" step="1"></label>
+                                    <p class="hc-log-ntfy-threshold"><?php p($l->t('Alarm at')); ?>: <strong id="hc-log-<?php p($sChannel); ?>-threshold">–</strong></p>
+                                    <label id="hc-log-<?php p($sChannel); ?>-after-row" class="hc-log-checkbox hc-log-ntfy-wide"><input type="checkbox" id="hc-log-<?php p($sChannel); ?>-after"><?php p($l->t('Also send the daily report after an alarm')); ?></label>
                                 </div>
                             </fieldset>
                         </div>
                         <p class="hc-log-muted"><?php p($l->t('Changing settings starts a new monitoring period. Save before testing.')); ?></p>
                         <div class="hc-log-ntfy-actions">
-                            <button type="submit" class="primary" id="hc-log-ntfy-save"><?php p($l->t('Save settings')); ?></button>
-                            <button type="button" id="hc-log-ntfy-test" disabled><?php p($l->t('Send test notification')); ?></button>
-                            <button type="button" id="hc-log-ntfy-refresh"><?php p($l->t('Apply / refresh')); ?></button>
+                            <button type="submit" class="primary" id="hc-log-<?php p($sChannel); ?>-save"><?php p($l->t('Save settings')); ?></button>
+                            <button type="button" id="hc-log-<?php p($sChannel); ?>-test" disabled><?php p($l->t('Send test notification')); ?></button>
+                            <button type="button" id="hc-log-<?php p($sChannel); ?>-refresh"><?php p($l->t('Apply / refresh')); ?></button>
                         </div>
                     </fieldset>
                 </form>
-                <p id="hc-log-ntfy-status" role="status" aria-live="polite"></p>
-                <div id="hc-log-ntfy-state" class="hc-log-ntfy-state" hidden>
-                    <div id="hc-log-ntfy-pending-row"><span><?php p($l->t('Pending entries')); ?></span><strong id="hc-log-ntfy-pending">0</strong></div>
-                    <div id="hc-log-ntfy-window-row"><span><?php p($l->t('Entries in current period')); ?></span><strong id="hc-log-ntfy-window">0</strong></div>
-                    <div><span><?php p($l->t('Last notification')); ?></span><strong id="hc-log-ntfy-last">–</strong></div>
-                    <div id="hc-log-ntfy-next-row"><span><?php p($l->t('Next daily time')); ?></span><strong id="hc-log-ntfy-next">–</strong></div>
-                    <div id="hc-log-ntfy-retry-row" hidden><span><?php p($l->t('Next retry')); ?></span><strong id="hc-log-ntfy-retry">–</strong></div>
+                <p id="hc-log-<?php p($sChannel); ?>-status" role="status" aria-live="polite"></p>
+                <div id="hc-log-<?php p($sChannel); ?>-state" class="hc-log-ntfy-state" hidden>
+                    <div id="hc-log-<?php p($sChannel); ?>-pending-row"><span><?php p($l->t('Pending entries')); ?></span><strong id="hc-log-<?php p($sChannel); ?>-pending">0</strong></div>
+                    <div id="hc-log-<?php p($sChannel); ?>-window-row"><span><?php p($l->t('Entries in current period')); ?></span><strong id="hc-log-<?php p($sChannel); ?>-window">0</strong></div>
+                    <div><span><?php p($l->t('Last notification')); ?></span><strong id="hc-log-<?php p($sChannel); ?>-last">–</strong></div>
+                    <div id="hc-log-<?php p($sChannel); ?>-next-row"><span><?php p($l->t('Next daily time')); ?></span><strong id="hc-log-<?php p($sChannel); ?>-next">–</strong></div>
+                    <div id="hc-log-<?php p($sChannel); ?>-retry-row" hidden><span><?php p($l->t('Next retry')); ?></span><strong id="hc-log-<?php p($sChannel); ?>-retry">–</strong></div>
                 </div>
-                <p id="hc-log-ntfy-gap" class="hc-log-muted" hidden><?php p($l->t('A log collection gap was detected; counts may be incomplete.')); ?></p>
+                <p id="hc-log-<?php p($sChannel); ?>-gap" class="hc-log-muted" hidden><?php p($l->t('A log collection gap was detected; counts may be incomplete.')); ?></p>
             </div>
+            <?php endforeach; ?>
             <div id="hc-log-panel-about" class="hc-log-settings-panel" role="tabpanel" aria-labelledby="hc-log-tab-about" hidden><div id="hc-log-about-host"></div></div>
         </section>
     </div>

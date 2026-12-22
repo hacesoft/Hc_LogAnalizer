@@ -3,6 +3,7 @@
  * API pouze pro vlastní konfiguraci skutečného správce, s výchozí Nextcloud CSRF.
  * Předpony: a pole, s řetězec, b bool, o objekt, fn funkce.
  * 2026-12-21 / 1.0.18: první verze.
+ * 2026-12-22 / 1.0.24: nativní profily a test.
  */
 declare(strict_types=1);
 namespace OCA\HcHclogmanager\Controller;
@@ -87,5 +88,29 @@ final class NotificationController extends Controller {
      */
     public function test(): DataResponse {
         return $this->admin(fn(string $sUid): array => $this->oNotifications->test($sUid));
+    }
+
+    // -------------------------------------------------------------------
+    /** Načte osobní nativní profil. @return DataResponse Bez citlivých údajů. */
+    public function nativeSettings(): DataResponse {
+        return $this->admin(fn(string $sUid): array => $this->oNotifications->get($sUid, 'native'));
+    }
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Uloží osobní nativní profil bez externího cíle.
+     * @param array $values Nastavení z formuláře.
+     * @return DataResponse Uložený profil.
+     */
+    public function nativeSave(array $values = []): DataResponse {
+        return $this->admin(fn(string $sUid): array => $this->oNotifications->save($sUid, $values, '', false, 'native'));
+    }
+
+
+    // -------------------------------------------------------------------
+    /** Odešle test aktuálnímu správci do zvonečku. @return DataResponse Výsledek přijetí. */
+    public function nativeTest(): DataResponse {
+        return $this->admin(fn(string $sUid): array => $this->oNotifications->test($sUid, 'native'));
     }
 }

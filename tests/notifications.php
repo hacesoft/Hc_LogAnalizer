@@ -3,6 +3,7 @@
  * Regresní test čistého plánování, izolace správců a soukromí NTFY bez sítě.
  * Předpony: a pole, n číslo, s řetězec, b bool, o objekt, fn funkce.
  * 2026-12-21 / 1.0.18: syntetická data a náhrady OCP.
+ * 2026-12-22 / 1.0.24: nativní notifikace, oddělení kanálů a vykreslení.
  */
 declare(strict_types=1);
 
@@ -70,6 +71,14 @@ namespace OCP {
         /** Vrátí členy testovací skupiny. @return array */
         public function getUsers() {return array_intersect_key($this->oUsers->aUsers,array_flip($this->aAdmins));}
     }
+    class IURLGenerator {
+        /** Vrátí syntetickou cestu ikony. */
+        public function imagePath($sApp,$sFile) {return '/apps/'.$sApp.'/img/'.$sFile;}
+        /** Vrátí syntetický absolutní odkaz. */
+        public function getAbsoluteURL($sPath) {return 'https://example.test'.$sPath;}
+        /** Vrátí syntetický odkaz na routu. */
+        public function linkToRouteAbsolute($sRoute) {return 'https://example.test/'.$sRoute;}
+    }
     class IRequest {}
     class IUserSession {
 
@@ -108,6 +117,48 @@ namespace OCP\L10N {
         // -------------------------------------------------------------------
         /** Vrátí anglický klíč. @param string $sKey Klíč. @return string */
         public function t($sKey) {return $sKey;}
+    }
+}
+namespace OCP\App {
+    class IAppManager {
+        public bool $bEnabled = true;
+        /** Simuluje dostupnost aplikace pro příjemce. */
+        public function isEnabledForUser($sApp,$oUser) {return $sApp==='notifications' && $this->bEnabled;}
+    }
+}
+namespace OCP\Notification {
+    interface INotifier {
+        public function getID(): string;
+        public function getName(): string;
+        public function prepare(INotification $oNotification,string $sLanguage): INotification;
+    }
+    class UnknownNotificationException extends \Exception {}
+    class AlreadyProcessedException extends \Exception {}
+    class INotification {
+        public array $aData=[];
+        // -------------------------------------------------------------------
+        /** Zachytí řetězené volání veřejného API a vrátí uloženou hodnotu. */
+        public function __call($sName,$aArgs) {
+            if (str_starts_with($sName,'set')) {
+                $this->aData[substr($sName,3)]=$aArgs;
+                return $this;
+            }
+            if ($sName==='getObjectType') return $this->aData['Object'][0];
+            if ($sName==='getSubjectParameters') return $this->aData['Subject'][1];
+            if (str_starts_with($sName,'get')) return $this->aData[substr($sName,3)][0];
+            throw new \RuntimeException('Unknown mock method');
+        }
+    }
+    class IManager {
+        public array $aNotifications=[];
+        public bool $bFail=false;
+        /** Vytvoří syntetickou notifikaci. */
+        public function createNotification() {return new INotification();}
+        /** Zachytí nativní doručení nebo simuluje chybu. */
+        public function notify(INotification $oNotification) {
+            if ($this->bFail) throw new \RuntimeException('Synthetic failure');
+            $this->aNotifications[]=$oNotification;
+        }
     }
 }
 namespace OCP\Http\Client {
@@ -175,10 +226,11 @@ namespace {
     use OCA\HcHclogmanager\Service\Notifications;
     use OCA\HcHclogmanager\Service\Statistics;
     use OCA\HcHclogmanager\Controller\NotificationController;
-    foreach (['NotificationSettings','NotificationPlan','NtfyPublisher','Notifications'] as $sClass) {
+    foreach (['NotificationSettings','NotificationPlan','NotificationMessage','NtfyPublisher','NextcloudNotificationPublisher','Notifications'] as $sClass) {
         require __DIR__.'/../src/lib/Service/'.$sClass.'.php';
     }
     require __DIR__.'/../src/lib/Controller/NotificationController.php';
+    require __DIR__.'/../src/lib/Notification/Notifier.php';
 
     // -------------------------------------------------------------------
     /**
@@ -289,10 +341,14 @@ namespace {
     $oUsers=new \OCP\IUserManager();
     $oGroups=new \OCP\IGroupManager($oUsers);
     $oStats=new Statistics();
-    $oService=new Notifications($oConfig,$oGroups,$oUsers,new \OCP\Security\ICrypto(),new \OCP\L10N\IFactory(),$oStats,$oPublisher);
+    $oNativeManager=new \OCP\Notification\IManager();
+    $oNativeApps=new \OCP\App\IAppManager();
+    $oNativePublisher=new \OCA\HcHclogmanager\Service\NextcloudNotificationPublisher($oNativeManager,$oNativeApps,$oUsers);
+    $oService=new Notifications($oConfig,$oGroups,$oUsers,new \OCP\Security\ICrypto(),new \OCP\L10N\IFactory(),$oStats,$oPublisher,$oNativePublisher);
     $oSession=new \OCP\IUserSession($oUsers->get('user'));
     $oController=new NotificationController(new \OCP\IRequest(),$oSession,$oGroups,$oService);
     fnCheck($oController->settings()->nStatus===403 && $oController->save($aSettings)->nStatus===403 && $oController->test()->nStatus===403,'non-admin all endpoints refused');
+    fnCheck($oController->nativeSettings()->nStatus===403 && $oController->nativeSave([])->nStatus===403 && $oController->nativeTest()->nStatus===403,'native non-admin refused');
     $oSession->oUser=null;
     fnCheck($oController->test()->nStatus===403,'anonymous refused');
     $oSession->oUser=$oUsers->get('admin1');
@@ -324,5 +380,41 @@ namespace {
     fnCheck(count($oHttp->aCalls)===$nBefore+3,'revoked admin no delivery');
     $aChanged=$oService->save('admin1',array_replace($aInstant,['topic'=>'changed-channel']),'',false);
     fnCheck(!$aChanged['hasToken'],'target change drops old token');
+    $aNative=Settings::defaults('native');
+    fnCheck(!$aNative['enabled'] && !isset($aNative['topic'],$aNative['server']) && !$oController->nativeSettings()->aData['settings']['enabled'],'native opt-in and no external fields');
+    fnReject(fn()=>Settings::validate($aNative+['topic'=>'test'],'native'));
+    $nHttp=count($oHttp->aCalls);
+    fnCheck($oController->nativeTest()->aData['ok'] && count($oNativeManager->aNotifications)===1 && count($oHttp->aCalls)===$nHttp,'native test independent and no HTTP');
+    fnCheck($oController->nativeTest()->nStatus===409,'native test cooldown');
+    $aNative=array_replace($aNative,['enabled'=>true,'quietMinutes'=>0,'levels'=>[3]]);
+    fnCheck($oController->nativeSave($aNative)->nStatus===200,'native activation');
+    $oService->run();
+    fnCheck(count($oNativeManager->aNotifications)===1,'native no historical flood');
+    $oStats->aSnapshot['counts'][2]+=777;
+    $oStats->aSnapshot['counts'][3]+=4;
+    $oService->run();
+    fnCheck(count($oNativeManager->aNotifications)===2 && count($oHttp->aCalls)===$nHttp+1,'both channels deliver');
+    $oNotice=$oNativeManager->aNotifications[1];
+    fnCheck($oNotice->getUser()==='admin1' && $oNotice->getSubject()==='batch' &&
+        $oNotice->getSubjectParameters()===['levels'=>[3],'counts'=>[0,0,0,4,0]],'native recipient and strict counts');
+    $oNotifier=new \OCA\HcHclogmanager\Notification\Notifier(new \OCP\L10N\IFactory(),new \OCP\IURLGenerator(),$oGroups,$oUsers);
+    $oNotifier->prepare($oNotice,'en');
+    fnCheck($oNotice->aData['ParsedSubject'][0]==='Nextcloud · New log entries' &&
+        str_contains($oNotice->aData['ParsedMessage'][0],'Total: 4') && !str_contains($oNotice->aData['ParsedMessage'][0],'777') &&
+        str_starts_with($oNotice->aData['Link'][0],'https://example.test/') && isset($oNotice->aData['Icon']),'native rendering and privacy');
+    $oService->run();
+    fnCheck(count($oNativeManager->aNotifications)===2,'native no duplicate on cron rerun');
+    $oNativeApps->bEnabled=false;
+    $oStats->aSnapshot['counts'][3]+=2;
+    $oService->run();
+    fnCheck($oController->nativeSettings()->aData['status']==='failed' && $oController->nativeSettings()->aData['pending']===2 &&
+        $oController->settings()->aData['status']==='sent','native failure retains counts without blocking NTFY');
+    $oNativeApps->bEnabled=true;
+    $oService->save('admin1',array_replace($aNative,['enabled'=>false]),'',false,'native');
+    fnCheck(!$oController->nativeSettings()->aData['settings']['enabled'] && $oController->settings()->aData['settings']['enabled'],'disable only native');
+    $oGroups->aAdmins=[];
+    try {$oNotifier->prepare($oNotice,'en');throw new \RuntimeException('demoted recipient rendered');}
+    catch (\OCP\Notification\AlreadyProcessedException) {}
+    echo "PASS: native notifications (opt-in, authorization, independent channels and cooldown, strict counts, rendering, failure isolation, disable and demotion)\n";
     echo "PASS: NTFY settings, batching, hard timeout, daily, zero baseline, alarm, gap, retry, privacy, transport options, independent admins, disabled state, test cooldown, revoked rights\n";
 }

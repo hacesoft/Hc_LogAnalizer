@@ -1,5 +1,20 @@
 # Historie změn
 
+## 1.1.0 — 2026-12-22
+
+- Volitelné notifikace NTFY: veřejný nebo vlastní server, kanál, nepovinný přístupový token, výběr úrovní logu a testovací zpráva.
+- Nativní notifikace do zvonečku Nextcloudu s nezávislým osobním nastavením a testem; bez externího serveru a tokenu.
+- Oba kanály podporují slučování zpráv s nastavitelnými časovými limity, denní souhrn ve zvolený čas, alarm při neobvyklém nárůstu počtu záznamů a opakování při selhání. Odesílají se pouze souhrnné počty, nikdy jednotlivé logové záznamy ani citlivé podrobnosti.
+- Více automatických denních či týdenních plánů údržby podle závažnosti: záloha, mazání nebo záloha a následné mazání.
+- Vylepšené filtrování aplikací HaCeSOFT, přímé otevření chyb a kritických záznamů z widgetu Přehledu a aktualizovaná česká a anglická dokumentace.
+
+## 1.0.24 — 22. 12. 2026
+- Volitelné nativní notifikace do zvonečku Nextcloudu s nezávislým osobním výběrem úrovní, dávkováním, denními souhrny, alarmy, testem, stavem a opakováním doručení. Nastavení NTFY zůstává zachováno. Pouze souhrnné počty bez obsahu logu.
+
+## 1.0.23 — 21. 12. 2026
+- Globální denní a týdenní plány podle úrovně: pouze záloha, pouze mazání nebo záloha a následné mazání. Aktivace, místní časové pásmo, přehled příštího a posledního běhu. Bez automaticky aktivovaných plánů při aktualizaci.
+- Rezervace před spuštěním, bezpečné pozastavení po chybě či přerušení, společná retence, zachování historie a související dokumentace.
+
 ## 1.0.22 — 21. 12. 2026
 - Filtr Pouze HaCeSOFT a konkrétní ID HaCeSOFT zahrnují i související aplikace z cesty požadavku a trasování výjimky. Původní ID zůstává zachováno.
 - Karta Chyby a kritické na widgetu otevírá přímo společný filtr obou úrovní; stejná volba je v nabídce filtrů.

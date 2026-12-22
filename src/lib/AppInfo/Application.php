@@ -4,11 +4,13 @@
  * Předpony: o objekt, s řetězec.
  * 2026-12-18 / 1.0.0: první verze.
  * 2026-12-20 / 1.0.11: podmíněná registrace Dashboard widgetu.
+ * 2026-12-22 / 1.0.24: registrace nativních notifikací.
  */
 declare(strict_types=1);
 namespace OCA\HcHclogmanager\AppInfo;
 
 use OCA\HcHclogmanager\Dashboard\LogManagerWidget;
+use OCA\HcHclogmanager\Notification\Notifier;
 use OCP\AppFramework\App;
 use OCP\AppFramework\Bootstrap\IBootstrap;
 use OCP\AppFramework\Bootstrap\IBootContext;
@@ -32,6 +34,7 @@ final class Application extends App implements IBootstrap {
     /** Zaregistruje Dashboard widget bez DB služeb. @param IRegistrationContext $oContext Kontext. @return void */
     public function register(IRegistrationContext $oContext): void {
         $oContext->registerDashboardWidget(LogManagerWidget::class);
+        $oContext->registerNotifierService(Notifier::class);
     }
 
 

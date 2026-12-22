@@ -27,6 +27,8 @@ Skript ověřuje metadata, lokalizaci, odkazy dokumentace a syntaxi a spouští 
 
 Změny testujte na izolované instanci Nextcloudu s fiktivními záznamy. Při zásazích do ukládání dat ověřte čistou instalaci i aktualizaci z předchozí verze, oprávnění správců, úlohy na pozadí i zachování stávajících dat. Před změnami čištění ověřte výměnu souboru, podporu souborového systému a souběh zapisovačů. Jednotkové testy tyto integrační zkoušky nenahrazují.
 
+Katalog aplikací přebírá souhrn změn ze souboru `CHANGELOG.md` a jazykových variant, například `CHANGELOG.en.md` a `CHANGELOG.cs.md`, v kořeni aplikačního archivu. Každá verze musí mít neprázdnou sekci s nadpisem `## X.Y.Z`, který přesně odpovídá verzi v `appinfo/info.xml`. Udržujte veřejné souhrny v obou jazycích a ověřte, že finální aplikační archiv jazykové soubory obsahuje.
+
 ### Volitelná instalace na testovací Docker instanci
 
 Na oddělené testovací instanci Nextcloudu v Dockeru nejprve zkontrolujte instalátor a vytvořte zálohu prostředí. Z kořene projektu spusťte:

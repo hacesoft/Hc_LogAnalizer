@@ -27,6 +27,8 @@ The script verifies metadata, localization, documentation links and syntax, and 
 
 Test changes on an isolated Nextcloud installation using synthetic records. For changes affecting storage, verify a clean installation and an upgrade from the previous version, administrator permissions, background jobs and existing data. Test file replacement, filesystem support and concurrent writers before changing cleanup behavior. Unit tests do not substitute for those integration tests.
 
+The app catalog imports release notes from the top-level `CHANGELOG.md` and language-specific files such as `CHANGELOG.en.md` and `CHANGELOG.cs.md` inside the application archive. Each version must have a nonempty section headed by `## X.Y.Z`, exactly matching `appinfo/info.xml`. Keep the notes public, update both languages and verify that the final app archive retains the localized files.
+
 ### Optional Docker test installation
 
 On a disposable Docker-based Nextcloud instance, inspect the installer and back up the test environment first. From the project root:

@@ -12,14 +12,14 @@ Go to **Settings → Delete log → Global backup settings**. This configuration
 | Maximum number of backups | 5 | Keeps the newest managed optional backups; range 1–100 |
 | Save settings | — | Saves the policy and attempts retention immediately |
 
-The per-operation backup radio buttons can override the default. Example: with a limit of five, completing a sixth eligible backup prunes the **oldest** eligible backup, not the new one. Lowering the limit can immediately prune older managed backups. Retention also runs after successful live cleanup and during the background statistics job. Turning off the default does not by itself delete all existing backups.
+Scheduled maintenance plans explicitly select their own action; both backup-only and backup-then-delete share the same managed backup retention. See [scheduled maintenance](USER_GUIDE.md#6-scheduled-maintenance). The per-operation backup radio buttons can override the default. Example: with a limit of five, completing a sixth eligible backup prunes the **oldest** eligible backup, not the new one. Lowering the limit can immediately prune older managed backups. Retention also runs after successful live cleanup and during the background statistics job. Turning off the default does not by itself delete all existing backups.
 
 ## Three different kinds of files
 
 | Item | Location and purpose | Lifetime |
 |---|---|---|
 | Downloaded diagnostic export | Administrator's computer; JSON/TXT/CSV | Managed by the administrator, outside server backup rotation |
-| Optional removed-record backup | `removed.log` in the private operation directory beside the log | Eligible managed backups are pruned to the configured count |
+| Managed selective backup | `removed.log` in the private operation directory beside the log | Eligible managed backups are pruned to the configured count |
 | Recovery snapshot | `original.log` in the private operation directory, with manifest and success marker | Initially retained even without optional backup; eligible unchanged successful snapshots may be removed after at least 24 hours |
 
 Only recognized completed managed operations receive automated retention. Changed originals, interrupted operations and pre-retention legacy recovery directories require manual review and can consume disk space beyond the configured backup limit. The grace period is a precaution, not proof that all external writer handles are closed. **Without a separate backup** does not mean an immediate irreversible removal of every copy. The offline tool's archives are independent of this policy.
@@ -28,7 +28,7 @@ The live cleanup API returns the recovery location and snapshot size. For exact 
 
 ## Persistent statistics and personal preferences
 
-The native migrations create application tables in the existing Nextcloud database for daily aggregates and collection state. The migration code in [src/lib/Migration](../../src/lib/Migration/) is authoritative for the database schema. Notes and short event labels are kept with daily counts; cursor and version observations support incremental collection. Ordinary log cleanup preserves this history. The application currently has no separate date-based automated deletion policy for statistics. Back up the database as part of your normal Nextcloud backup.
+The native migrations create application tables in the existing Nextcloud database for daily aggregates, collection state and global maintenance plans with their latest execution results. The migration code in [src/lib/Migration](../../src/lib/Migration/) is authoritative for the database schema. Notes and short event labels are kept with daily counts; cursor and version observations support incremental collection. Ordinary log cleanup preserves this history. The application currently has no separate date-based automated deletion policy for statistics. Back up the database as part of your normal Nextcloud backup.
 
 Display preferences (colors, visible levels, counter display and date/time format) belong to individual administrators and are stored in Nextcloud user configuration. The backup policy is stored in application configuration shared by administrators. Deactivation is not data deletion.
 
