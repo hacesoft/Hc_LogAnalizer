@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.2.2 — 2026-12-23
+
+- Full-window Cron overview with readable application and class names, wrapping, sticky column headings and table scrolling.
+- Adjustable column widths using a mouse, touch or keyboard, responsive automatic sizing and reset to defaults.
+- Updated all 11 translations, public user guides and regression tests.
+
+## 1.2.1 — 2026-12-23
+
+- Administrator-only Cron / background jobs overview of every registered Nextcloud job, including unresolved classes, with application ownership, exact job IDs, recorded start, scheduler timestamp, reservation and duration.
+- Search, application/state filters, sorting, pagination and scheduler activity; read-only, without instantiating or modifying jobs or exposing their arguments.
+- Localized interface and English/Czech documentation.
+
+## 1.2.0 — 2026-12-23
+
+- Optional external logging to Graylog and other receivers via Syslog RFC5424 (UDP/IPv4, TCP, TLS) or GELF HTTP(S), with complete individual JSON records, severity and application filters, and synthetic test.
+- Persistent encrypted queue, bounded retry, backpressure and transfer status; explicit administrator authorization, no duplicate suppression or automatic historical replay.
+- Updated multilingual settings and English/Czech documentation, with receiver setup and transport limitations.
+
 ## 1.1.0 — 2026-12-22
 
 - Optional NTFY notifications: public or private server, topic, optional access token, selectable log levels and a test message.

@@ -86,6 +86,43 @@ Nastavení → Notifikace NTFY nabízí vlastní volitelný profil každého spr
 - Statistiky mají zpoždění: ověřte cron, použijte **Zpracovat log nyní** a zkontrolujte stav sběru nebo upozornění na mezeru.
 - Konflikt při čištění: zachovejte obnovovací soubory a ověřte, zda zapisovač nevytvořil jiný aktivní log. Prostudujte [postup obnovy](../CLEANUP.md).
 
+Od verze 1.2.2 využívá dialog téměř celou plochu okna. Dlouhé názvy se zalamují a záhlaví zůstává viditelné při posouvání tabulky. Šířku sloupce změníte tažením svislého oddělovače v jeho záhlaví; funguje také dotyk a šipky na klávesnici (Shift pro větší krok). Při menším okně posouvejte tabulku vodorovně. Tlačítko **Obnovit šířky sloupců** vrátí automatické rozložení podle dostupného prostoru. Ruční šířky zůstávají při opětovném otevření přehledu do obnovení stránky.
+
 [Instalace](01_INSTALACE.md) · [Data a zálohy](03_DATA.md)
 
 Na desktopu karta Mazání logu seskupuje rozsah a zálohu vedle sebe; všechna tři povinná potvrzení a tlačítko mazání jsou pod nimi. Volby úrovní se zobrazí jen pro příslušný rozsah, na úzkých displejích jsou skupiny pod sebou.
+
+## 7. Externí logování (od 1.2.0)
+
+Na rozdíl od NTFY a nativních notifikací předává externí logování **úplné jednotlivé JSON záznamy** včetně výjimek, trasování a ostatních původních polí. Mohou obsahovat osobní údaje, IP adresy, cesty k souborům nebo přihlašovací údaje. Použijte důvěryhodný server s řízeným přístupem, přednostně šifrovaný přenos; na přijímači nastavte také přístup a retenci. Globální nastavení je dostupné pouze správci a při instalaci i aktualizaci je ve výchozím stavu vypnuté.
+
+1. Otevřete Nastavení → Externí logování. Vyberte protokol, cíl a název zdroje, například `Nextcloud`.
+2. Označte všechny úrovně nebo jednotlivé kategorie. Volitelně napište přesná původní ID aplikací oddělená čárkou; prázdné pole znamená všechny aplikace. Každý stejný záznam se odesílá samostatně, bez seskupování a potlačování duplicit. Úrovně Nextcloudu odpovídají Syslog debug (7), info (6), warning (4), error (3) a critical (2).
+3. Cíl uložte ještě při vypnutém logování a odešlete testovací zprávu. Obsahuje pouze umělé testovací údaje. Zkontrolujte ji přímo na přijímači; úspěšný zápis do socketu sám o sobě nedokazuje příjem.
+4. Zapněte logování a potvrďte souhlas. Při prvním zapnutí se historie nepřehrává; sběr statistik musí nejprve dosáhnout konce aktuálního úplného logu. Poté se každý nově přečtený odpovídající řádek zařadí do fronty, včetně řádků zachycených při čištění aplikací. Nextcloud musí mít funkční cron, skutečný čas odeslání závisí na jeho intervalu a objemu fronty.
+
+### Příklady nastavení Graylogu
+
+- **Syslog UDP, RFC5424, IPv4:** v Graylogu vytvořte vstup Syslog UDP na dostupném hostiteli a portu, např. `graylog.example.org:1514`. V LogManageru vyberte Syslog RFC5424 – UDP (IPv4), vyplňte zvlášť hostitele a port, kategorii např. local0 (16) a uložte. Tělem zprávy je původní JSON. Vstup musí být dosažitelný přes UDP. UDP přenáší bez šifrování a bez záruky, paket se může ztratit, fragmentovat nebo zkrátit na přijímači.
+- **Syslog TCP/TLS:** odpovídající Syslog TCP vstup s počítáním délky rámce v bajtech. TLS vyžaduje certifikát důvěryhodný pro systém Nextcloudu a odpovídající názvu hostitele. Samotné TCP není šifrované; TCP ani TLS nepotvrzují zpracování přijímací aplikací.
+- **GELF HTTP(S):** nastavte GELF HTTP vstup, např. `https://graylog.example.org/gelf` (doplňte skutečný port nebo cestu proxy). Pro soukromou síť povolte lokální cíl. Nešifrované HTTP vyžaduje výslovný souhlas a nesmí používat tajnou hlavičku. Autorizace je volitelná jen přes HTTPS; zadejte název hlavičky (Authorization nebo X-…) a hodnotu podle Graylogu. Certifikát se ověřuje, přesměrování se nesleduje. Původní JSON je v `full_message`, doplněný krátkým textem a samostatnými poli úrovně, aplikace a dalších údajů. HTTP 2xx znamená přijetí na koncovém bodě, nikoli jistotu indexace.
+
+### Fronta, opakování a limity
+
+Trvalá databázová fronta ukládá šifrované úplné záznamy před posunem společného kurzoru sběru. Kapacita je 50 000 záznamů nebo 128 MiB šifrovaných dat. Při zaplnění se odpovídající zprávy ponechávají v původním souboru, dokud není ve frontě místo; statistiky, notifikace a čištění aplikací se proto mohou opozdit. Externí rotace, odstranění či zkrácení logu může způsobit mezeru. Neplatné řádky a řádky větší než 1 MiB se evidují jako přeskočené. UDP datagram RFC5424 větší než 65 000 bajtů zůstane ve frontě a nezkracuje se. Přijímač může mít nižší limit. V takovém případě přejděte na TCP/TLS nebo GELF.
+
+Doručování probíhá v omezených dávkách a po neúspěchu se interval opakování prodlužuje od jedné minuty po maximálně hodinu. Stav zobrazuje čekající záznamy, velikost fronty, počet přenesených, přeskočených a zahozených záznamů, poslední přenos, další pokus a případnou mezeru sběru. Zápis do socketu ani přijetí HTTP nezaručuje indexaci. Při pádu mezi přenosem a potvrzením v databázi či nejednoznačné síťové chybě může dojít k opakování; přesně jednou doručení není garantováno. Každý záznam ve frontě má stabilní ID události. Fronta přežije restart. Vypnutí zastaví odesílání a nové záznamy po dobu vypnutí se nezachytávají. Před změnou cíle nejprve vypněte logování. Pokud fronta obsahuje čekající záznamy, buď znovu povolte starý cíl a vyčkejte, až se fronta vyprázdní, výslovně schvalte přesunutí čekajících záznamů na nový cíl za vypnutého logování, nebo frontu výslovně zahoďte. Zahození fronty nemaže původní log, zahozené kopie se automaticky znovu nepřehrávají. Po kontrole nového cíle jej uložte a znovu zapněte.
+
+Testovací zprávu lze poslat nejvýše jednou za 30 sekund; neobsahuje skutečné logy. Uložené tajemství se nezobrazuje. NTFY a nativní notifikace zůstávají nezávislé a nikdy neobsahují podrobná logová data.
+
+## 8. Cron / úlohy na pozadí (od 1.2.1)
+
+V levém menu otevřete **Cron / úlohy na pozadí**. Přehled pouze pro čtení zobrazuje registr úloh Nextcloudu, nikoli systémovou tabulku crontab, úlohy Dockeru ani historii všech minulých spuštění. Úlohy nevytváří, nespouští, nepřeplánovává, neodemyká ani nemaže. Všechny záznamy, včetně neidentifikovaných tříd či aplikací, jsou dostupné po stránkách po 100.
+
+- Nahoře je nakonfigurovaný režim plánování (Cron, AJAX nebo Webcron), poslední aktivita plánovače zaznamenaná Nextcloudem a počet úloh odpovídajících filtrům.
+- Řádek obsahuje původní PHP třídu, přesné číselné ID (uchovávané jako text), jméno a ID identifikované aplikace, stav jejího povolení, poslední zaznamenané spuštění, čas plánovače, rezervaci a zaznamenanou dobu běhu v sekundách.
+- Lze hledat část názvu třídy nebo přesné číselné ID. Filtr aplikace vychází z jmenného prostoru, další filtr vybírá úlohy bez zaznamenaného spuštění, s předchozím spuštěním nebo s rezervací. Řadit lze podle třídy, spuštění, rezervace, doby běhu nebo ID vzestupně či sestupně. Obnovení načte aktuální registr, který se může mezi stránkami měnit.
+- Příslušnost k aplikaci se odvozuje z metadat jmenných prostorů nainstalovaných aplikací. Třídy jádra mají vlastní označení. Neidentifikovaná aplikace může znamenat pozůstatek odinstalované aplikace nebo nestandardní jmenný prostor, nejde však o jednoznačný důkaz chyby. Argumenty úloh se záměrně ani nenačítají, protože mohou obsahovat soukromé údaje.
+- Časy a doba běhu odpovídají právě uloženým údajům registru. Zaznamenané spuštění nepotvrzuje úspěšné dokončení; nula znamená nezaznamenané spuštění. Čas plánovače může být v budoucnosti (Nextcloud může odložit další kontrolu). Rezervace nepotvrzuje, že proces skutečně stále běží. Doba běhu je poslední uložená hodnota, nikoli časomíra aktuálního běhu. Data respektují osobní masku a časové pásmo správce.
+
+Přehled je nezávislý na souborovém logu a funguje i při jeho nedostupnosti. Nevytváří vlastní historii všech spuštění ani neodhaduje další čas spuštění z domnělého intervalu úlohy.

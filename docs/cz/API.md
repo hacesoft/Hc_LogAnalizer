@@ -6,6 +6,11 @@ Endpointy obsluhují rozhraní LogManageru, nikoli samostatně verzované veřej
 
 | Metoda a relativní cesta | Účel a argumenty |
 |---|---|
+| GET `/api/background-jobs` | Čtecí registr úloh, katalog aplikací a stav plánovače; `search`, `app`, `status`, `sort`, `direction`, `page` od nuly; bez argumentů úloh |
+| GET `/api/external-logging` | Globální profil, existence tajemství a stav fronty |
+| PUT `/api/external-logging` | Ověřené `values`, volitelné `secret`, `removeSecret`, `confirmed`, `movePending` |
+| POST `/api/external-logging/test` | Omezený syntetický test uloženého cíle |
+| POST `/api/external-logging/purge` | Výslovné zahození čekajících kopií při vypnutí; `confirmed` |
 | POST `/api/logs` | Omezená stránka logu; objekt `filters`, řetězec `cursor` (zpočátku prázdný) |
 | POST `/api/counts` | Omezený sběr filtrovaných počtů; `filters`, `cursor` |
 | POST `/api/dashboard` | Čtecí souhrn widgetu; `cursor` |

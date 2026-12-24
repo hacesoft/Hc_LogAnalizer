@@ -18,9 +18,11 @@ php tests/reader.php
 php tests/cleanup.php
 php tests/dashboard.php
 php tests/statistics.php
+php tests/background-jobs.php
 php tests/notifications.php
 php tests/localization.php
 node --check src/js/main.js
+node tests/background-jobs-ui.cjs
 node --check src/js/dashboard.js
 sh -n install.sh
 sh -n uninstall.sh

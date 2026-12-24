@@ -3,8 +3,15 @@
  * 2026-12-20 / 1.0.11: statistika Dashboardu. 2026-12-20 / 1.0.14: historie a politika.
  * 2026-12-21 / 1.0.18: osobní nastavení a test NTFY.
  * 2026-12-21 / 1.0.23: globální plány údržby.
- * 2026-12-22 / 1.0.24: nativní notifikace. */
+ * 2026-12-22 / 1.0.24: nativní notifikace.
+ * 2026-12-23 / 1.2.0: externí logování.
+ * 2026-12-23 / 1.2.1: přehled cronu. */
 return ['routes' => [
+    ['name' => 'backgroundJobs#overview', 'url' => '/api/background-jobs', 'verb' => 'GET'],
+    ['name' => 'externalLog#settings', 'url' => '/api/external-logging', 'verb' => 'GET'],
+    ['name' => 'externalLog#save', 'url' => '/api/external-logging', 'verb' => 'PUT'],
+    ['name' => 'externalLog#test', 'url' => '/api/external-logging/test', 'verb' => 'POST'],
+    ['name' => 'externalLog#purge', 'url' => '/api/external-logging/purge', 'verb' => 'POST'],
     ['name' => 'maintenance#plans', 'url' => '/api/maintenance-plans', 'verb' => 'GET'],
     ['name' => 'maintenance#save', 'url' => '/api/maintenance-plans', 'verb' => 'PUT'],
     ['name' => 'maintenance#remove', 'url' => '/api/maintenance-plans/remove', 'verb' => 'POST'],

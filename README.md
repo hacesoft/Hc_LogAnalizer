@@ -6,6 +6,8 @@ Hc LogManager gives Nextcloud administrators a single workspace to inspect file-
 
 ## Features
 
+- **Background jobs:** read-only administrator overview of registered Nextcloud cron jobs, application ownership, recorded start and scheduler state. See [background jobs](docs/en/USER_GUIDE.md#8-cron--background-jobs-since-121).
+- **External logging:** optional full individual log forwarding via Syslog RFC5424 and Graylog GELF HTTP(S), severity/application filters, encrypted queue and test. See [external logging](docs/en/USER_GUIDE.md#7-external-logging-since-120).
 - **Log viewer:** filters by severity, application, text and time; five colored severity counts, newest-first pagination and complete JSON records with exception details.
 - **Selection and export:** selected/on-page and selected/filtered-total balances, contextual Delete, Export and Invert selection actions, JSON/TXT/CSV downloads and JSON clipboard export.
 - **Dashboard:** compact administrator-only widget showing the configured log path, size, total readable records, errors and critical entries, all severity counts, skipped entries and last refresh. Open the full log directly.

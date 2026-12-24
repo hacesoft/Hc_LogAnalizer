@@ -9,6 +9,25 @@ declare(strict_types=1);
 namespace OCP\DB\QueryBuilder {
     class IQueryBuilder { const PARAM_INT=1; const PARAM_STR=2; }
 }
+namespace OCP\Security {
+    class ICrypto {
+        /** Simulace šifrování pro unit test (nikoli bezpečnostní implementace). */
+        public function encrypt(string $sValue): string {return 'cipher:'.base64_encode($sValue);}
+        /** Simulace dešifrování. */
+        public function decrypt(string $sValue): string {return base64_decode(substr($sValue,7),true);}
+    }
+}
+namespace OCP\Http\Client {
+    class IClientService {
+        public array $aPosts=[];public int $nCode=202;
+        /** Test bez síťového provozu. */
+        public function newClient() {return $this;}
+        /** Zachytí odeslání. */
+        public function post($sUrl,$aOptions) {$this->aPosts[]=[$sUrl,$aOptions];return $this;}
+        /** Simuluje HTTP stav. */
+        public function getStatusCode() {return $this->nCode;}
+    }
+}
 namespace OCP\App {
     class IAppManager {
         /** @return array Aktivní aplikace testu. */
@@ -99,6 +118,15 @@ namespace OCA\HcHclogmanager\AppInfo {
 namespace {
     use OCA\HcHclogmanager\Service\Statistics;
     use OCA\HcHclogmanager\Service\CleanupPolicy;
+    use OCA\HcHclogmanager\Service\ExternalLogQueue;
+    use OCA\HcHclogmanager\Service\ExternalLogTransport;
+    use OCA\HcHclogmanager\Service\ExternalLogForwarder;
+    use OCA\HcHclogmanager\Service\ForwardSettings;
+    require __DIR__.'/../src/lib/Service/ForwardSettings.php';
+    require __DIR__.'/../src/lib/Service/ExternalLogTransport.php';
+    require __DIR__.'/../src/lib/Service/ExternalLogQueue.php';
+    require __DIR__.'/../src/lib/Service/ExternalLogForwarder.php';
+    require __DIR__.'/../src/lib/Controller/ExternalLogController.php';
     require __DIR__.'/../src/lib/Service/Statistics.php';
     require __DIR__.'/../src/lib/Service/CleanupPolicy.php';
     require __DIR__.'/../src/lib/Service/LogReader.php';
@@ -144,6 +172,10 @@ namespace {
         public function andWhere($aPredicate) {$this->aWhere[]=$aPredicate;return $this;}
         /** @return self Řazení (testuje se podle klíče). */
         public function orderBy($sColumn,$sOrder) {return $this;}
+        /** @return self Limit. */
+        public function setMaxResults($nLimit) {return $this;}
+        /** @return self Delete. */
+        public function delete($sTable) {$this->sType='delete';return $this->from($sTable);}
         /** @return self Update. */
         public function update($sTable) {$this->sType='update';return $this->from($sTable);}
         /** @return self Insert. */
@@ -179,7 +211,10 @@ namespace {
                 return 1;
             }
             $aMatches=$this->matching();
-            foreach($aMatches as $mKey=>$aRow) $this->oDb->aRows[$this->sTable][$mKey]=$this->aValues+$aRow;
+            foreach($aMatches as $mKey=>$aRow) {
+                if ($this->sType==='delete') unset($this->oDb->aRows[$this->sTable][$mKey]);
+                else $this->oDb->aRows[$this->sTable][$mKey]=$this->aValues+$aRow;
+            }
             return count($aMatches);
         }
     }
@@ -198,7 +233,7 @@ namespace {
     $sPath=$sDir.'/nextcloud.log';
     $oDb=new \OCP\IDBConnection();
     $oConfig=new \OCP\IConfig($sDir);
-    $oStats=new Statistics($oDb,$oConfig,new \OCP\App\IAppManager());
+    $oStats=new Statistics($oDb,$oConfig,new \OCP\App\IAppManager(),new ExternalLogQueue($oDb,$oConfig,new \OCP\Security\ICrypto()));
     $oPolicy=new CleanupPolicy($oConfig);
     $sError=fnLine('2026-12-20T01:00:00+02:00',3);
     $sUpdate=fnLine('2026-12-20T08:00:00Z',1,'updater','\\OC\\Updater::appUpgrade: Updated <text> to 9.0.3');
@@ -289,7 +324,7 @@ namespace {
     try {
         $oPlanDb = new \OCP\IDBConnection();
         $oPlanConfig = new \OCP\IConfig($sPlanDir);
-        $oPlanStats = new Statistics($oPlanDb,$oPlanConfig,new \OCP\App\IAppManager());
+        $oPlanStats = new Statistics($oPlanDb,$oPlanConfig,new \OCP\App\IAppManager(),new ExternalLogQueue($oPlanDb,$oPlanConfig,new \OCP\Security\ICrypto()));
         $oPlanPolicy = new CleanupPolicy($oPlanConfig);
         $oPlans = new MaintenancePlans($oPlanDb,$oPlanStats,$oPlanPolicy);
         $sInfoRecord = fnLine('2026-12-21T00:00:00Z',1);
@@ -372,7 +407,7 @@ namespace {
         if (@link($sPlanPath,$sPlanDir.'/probe')) {
             unlink($sPlanDir.'/probe');
             $oNativeDb = new \OCP\IDBConnection();
-            $oNativeStats = new Statistics($oNativeDb,$oPlanConfig,new \OCP\App\IAppManager());
+            $oNativeStats = new Statistics($oNativeDb,$oPlanConfig,new \OCP\App\IAppManager(),new ExternalLogQueue($oNativeDb,$oPlanConfig,new \OCP\Security\ICrypto()));
             $oNative = new MaintenancePlans($oNativeDb,$oNativeStats,$oPlanPolicy);
             $oNative->save('',0,array_replace($aValues,['action'=>'backup_delete']),true,$nNow);
             $oNative->run($nDue);
@@ -398,5 +433,72 @@ namespace {
         @unlink($sPlanDir.'/.hc-log-statistics.lock');
         rmdir($sPlanDir);
     }
+
+    // Externí přenos: nový kurzor, výběr, opakovaný text, rollback, formáty.
+    $sFwdDir=sys_get_temp_dir().'/hcfwd-'.bin2hex(random_bytes(6));mkdir($sFwdDir,0700);
+    $sFwdPath=$sFwdDir.'/nextcloud.log';
+    try {
+        $oFwdDb=new \OCP\IDBConnection();$oFwdConfig=new \OCP\IConfig($sFwdDir);
+        $oQueue=new ExternalLogQueue($oFwdDb,$oFwdConfig,new \OCP\Security\ICrypto());
+        $oFwdStats=new Statistics($oFwdDb,$oFwdConfig,new \OCP\App\IAppManager(),$oQueue);
+        $oHttp=new \OCP\Http\Client\IClientService();$oFwd=new ExternalLogForwarder($oFwdStats,$oQueue,new ExternalLogTransport($oHttp));
+        $sRaw=rtrim(fnLine('2026-12-23T12:00:00+02:00',3,'core','synthetic error'));
+        $sLine=$sRaw."\n";file_put_contents($sFwdPath,$sLine);
+        $aProfile=array_replace(ForwardSettings::defaults(),['enabled'=>true,'transport'=>'gelf','url'=>'https://graylog.example.org/gelf','levels'=>[3],'header'=>'X-Test']);
+        fnCheck(!$oFwd->get()['settings']['enabled'],'default disabled');
+        try {$oFwd->save($aProfile,'synthetic',false,false);throw new \LogicException('consent missing');} catch (\RuntimeException $oError) {fnCheck($oError->getMessage()==='Confirm forwarding detailed logs.','consent');}
+        $oFwd->save($aProfile,'synthetic',false,true);
+        fnCheck($oQueue->meta()['pending']===0,'no historical replay');
+        file_put_contents($sFwdPath,$sLine.$sLine.fnLine('2026-12-23T12:01:00Z',1),FILE_APPEND);
+        $oFwdStats->locked(fn()=>$oFwdStats->collect($sFwdPath));
+        fnCheck($oQueue->meta()['pending']===2,'individual duplicates and filter');
+        $aRows=$oFwdDb->aRows['hc_hclog_fwd_queue'];
+        fnCheck(count(array_unique(array_column($aRows,'event_id')))===2 && $oQueue->decrypt($aRows[1]['payload'])===$sRaw && !str_contains($aRows[1]['payload'],$sRaw),'encrypted raw and unique ids');
+        $oFwdStats->locked(fn()=>$oFwdStats->collect($sFwdPath));
+        fnCheck($oQueue->meta()['pending']===2,'no repeated scan');
+        file_put_contents($sFwdPath,$sLine,FILE_APPEND);$oFwdDb->bFailState=true;
+        try {$oFwdStats->locked(fn()=>$oFwdStats->collect($sFwdPath));} catch (\RuntimeException) {}
+        $oFwdDb->bFailState=false;fnCheck($oQueue->meta()['pending']===2,'atomic rollback');
+        $oFwdStats->locked(fn()=>$oFwdStats->collect($sFwdPath));fnCheck($oQueue->meta()['pending']===3,'retry capture');
+        $aSys=ForwardSettings::defaults();$sId=str_repeat('a',32);
+        fnCheck(ExternalLogTransport::syslog($aSys,$sRaw,$sId)==='<131>1 2026-12-23T10:00:00.000000Z Nextcloud core - '.$sId.' - '.$sRaw,'RFC5424 severity timestamp and untouched body');
+        $oTransport=new ExternalLogTransport($oHttp);
+        $hUdp=@stream_socket_server('udp://127.0.0.1:0',$nErrno,$sErr,STREAM_SERVER_BIND);
+        if ($hUdp) {
+            try {
+                stream_set_timeout($hUdp,2);
+                $aUdp=array_replace($aSys,['host'=>'127.0.0.1','port'=>(int)substr(strrchr(stream_socket_get_name($hUdp,false),':'),1)]);
+                fnCheck($oTransport->send($aUdp,'',$sRaw,$sId)==='sent','UDP socket send');
+                fnCheck(stream_socket_recvfrom($hUdp,65535)===ExternalLogTransport::syslog($aUdp,$sRaw,$sId),'UDP receiver exact RFC5424');
+                $sLong=json_encode(['level'=>3,'message'=>str_repeat('x',66000)]);
+                fnCheck($oTransport->send($aUdp,'',$sLong,$sId)==='oversized','oversized UDP not truncated');
+                echo "PASS: local UDP receiver and size limit\n";
+            } finally {fclose($hUdp);}
+        } else echo "NOT_RUN: local UDP socket binding unavailable\n";
+        $aGelf=ExternalLogTransport::gelf($aProfile,$sRaw,$sId);
+        fnCheck($aGelf['full_message']===$sRaw && $aGelf['level']===3 && $aGelf['_event_id']===$sId,'GELF full raw');
+        $oHttp->nCode=503;$oFwd->run();
+        fnCheck($oQueue->meta()['pending']===3 && $oQueue->meta()['retryAt']>time(),'failure retains queue');
+        $aMeta=$oQueue->meta();$aMeta['retryAt']=0;$oQueue->writeMeta($aMeta);$oHttp->nCode=202;$oFwd->run();
+        fnCheck($oQueue->meta()['pending']===0 && $oQueue->meta()['sent']===3,'successful retry drains matching entries');
+        fnCheck(json_decode($oHttp->aPosts[1][1]['body'],true)['full_message']===$sRaw && $oHttp->aPosts[1][1]['headers']['X-Test']==='synthetic','HTTP payload and header');
+        fnCheck(!str_contains(json_encode($oFwd->get()),'synthetic'),'secret not exposed');
+        $oFwd->test(time());$aTest=json_decode(end($oHttp->aPosts)[1]['body'],true);
+        fnCheck(json_decode($aTest['full_message'],true)['test']===true,'synthetic test only');
+        $oUnauthorized=new \OCA\HcHclogmanager\Controller\ExternalLogController(new \OCP\IRequest(),new \OCP\IUserSession(new \OCP\User('ordinary')),new \OCP\IGroupManager(),$oFwd,new \OCP\AppFramework\Utility\ITimeFactory(time()));
+        fnCheck($oUnauthorized->settings()->nStatus===403 && $oUnauthorized->test()->nStatus===403,'administrator only');
+        $aMeta=$oQueue->meta();$aMeta['bytes']=ExternalLogQueue::MAX_BYTES;$oQueue->writeMeta($aMeta);file_put_contents($sFwdPath,$sLine,FILE_APPEND);
+        $aState=$oFwdStats->locked(fn()=>$oFwdStats->collect($sFwdPath));
+        fnCheck($aState['remaining']>0 && $oQueue->meta()['blocked'],'backpressure stops cursor');
+        $aMeta=$oQueue->meta();$aMeta['bytes']=0;$oQueue->writeMeta($aMeta);
+        $oFwdStats->locked(fn()=>$oFwdStats->collect($sFwdPath));fnCheck($oQueue->meta()['pending']===1,'backpressure recovery');
+        $aDisabled=array_replace($aProfile,['enabled'=>false]);$oFwd->save($aDisabled,'',false,false);
+        $aNewTarget=array_replace($aDisabled,['url'=>'https://other.example.org/gelf']);
+        try {$oFwd->save($aNewTarget,'synthetic',false,false);throw new \LogicException('pending consent missing');} catch (\RuntimeException $oError) {fnCheck($oError->getMessage()==='Drain or discard the pending queue before changing destination.','pending target protected');}
+        $oFwd->save($aNewTarget,'synthetic',false,false,true);
+        fnCheck($oQueue->meta()['pending']===1 && !$oFwd->get()['settings']['enabled'],'explicit move retains queue and remains disabled');
+        $oFwd->purge(true);fnCheck($oQueue->meta()['discarded']===1 && $oQueue->meta()['pending']===0,'explicit discard');
+        echo "PASS: external logging consent, selection, raw formats, individual duplicate records, atomic cursor, retries, synthetic test, admin access and backpressure\n";
+    } finally { @unlink($sFwdPath);@unlink($sFwdDir.'/.hc-log-statistics.lock');rmdir($sFwdDir); }
 
 }

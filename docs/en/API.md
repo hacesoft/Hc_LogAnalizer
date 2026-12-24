@@ -6,6 +6,11 @@ These endpoints drive the LogManager UI, not a separately versioned public integ
 
 | Method and relative route | Purpose and arguments |
 |---|---|
+| GET `/api/background-jobs` | Read-only registered jobs, app catalog, scheduler status; `search`, `app`, `status`, `sort`, `direction`, zero-based `page`; no job arguments |
+| GET `/api/external-logging` | Global profile, secret presence and aggregate queue status |
+| PUT `/api/external-logging` | Validated `values`, optional `secret`, `removeSecret`, `confirmed`, `movePending` |
+| POST `/api/external-logging/test` | Rate-limited synthetic test of saved destination |
+| POST `/api/external-logging/purge` | Explicitly discard pending copies while disabled; `confirmed` |
 | POST `/api/logs` | Read bounded log page; `filters` object, `cursor` string (empty initially) |
 | POST `/api/counts` | Bounded filtered counters; `filters`, `cursor` |
 | POST `/api/dashboard` | Read-only widget summary; `cursor` |

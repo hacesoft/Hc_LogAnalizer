@@ -17,7 +17,10 @@
  * 2026-12-21 / 1.0.20: osobní formát data a času s ukázkou.
  * 2026-12-21 / 1.0.22: společná volba chyb i kritických.
  * 2026-12-21 / 1.0.23: karta plánů údržby.
- * 2026-12-22 / 1.0.24: volitelné nativní notifikace. */
+ * 2026-12-22 / 1.0.24: volitelné nativní notifikace.
+ * 2026-12-23 / 1.2.0: nastavení externího logování.
+ * 2026-12-23 / 1.2.1: správcovský přehled cronu.
+ * 2026-12-23 / 1.2.2: celoplošný dialog a nastavitelné šířky sloupců. */
 declare(strict_types=1);
 use OCP\Util;
 if ($_['coreEnabled']) {
@@ -78,6 +81,7 @@ $aLevels = ['Debug','Info','Warning','Error','Fatal'];
             </div>
             <footer class="hc-log-menu-footer">
                 <button id="hc-log-statistics-open" type="button"><?php p($l->t('Statistics')); ?></button>
+                <button id="hc-log-jobs-open" type="button"><?php p($l->t('Cron / background jobs')); ?></button>
                 <button id="hc-log-settings-open" type="button"><?php p($l->t('Settings')); ?></button>
             </footer>
         </aside>
@@ -156,10 +160,67 @@ $aLevels = ['Debug','Info','Warning','Error','Fatal'];
             </div>
         </section>
     </div>
+    <div id="hc-log-jobs-host" hidden>
+        <section id="hc-log-jobs" class="hc-log-jobs">
+            <div class="hc-log-jobs-summary">
+                <div><span><?php p($l->t('Scheduler mode')); ?></span><strong id="hc-log-jobs-mode">–</strong></div>
+                <div><span><?php p($l->t('Last scheduler activity')); ?></span><strong id="hc-log-jobs-last-cron">–</strong></div>
+                <div><span><?php p($l->t('Matching jobs')); ?></span><strong id="hc-log-jobs-total">–</strong></div>
+            </div>
+            <form id="hc-log-jobs-form" class="hc-log-jobs-filters">
+                <label><?php p($l->t('Search')); ?><input id="hc-log-jobs-search" type="search" maxlength="256" placeholder="<?php p($l->t('Job class or exact ID')); ?>"></label>
+                <label><?php p($l->t('Application')); ?><select id="hc-log-jobs-app"><option value=""><?php p($l->t('All applications')); ?></option></select></label>
+                <label><?php p($l->t('Job state')); ?><select id="hc-log-jobs-state">
+                    <option value=""><?php p($l->t('All jobs')); ?></option>
+                    <option value="never"><?php p($l->t('No recorded start')); ?></option>
+                    <option value="started"><?php p($l->t('Previously started')); ?></option>
+                    <option value="reserved"><?php p($l->t('Reserved jobs')); ?></option>
+                </select></label>
+                <label><?php p($l->t('Sort by')); ?><select id="hc-log-jobs-sort">
+                    <option value="class"><?php p($l->t('Job class')); ?></option>
+                    <option value="lastRun"><?php p($l->t('Last start')); ?></option>
+                    <option value="duration"><?php p($l->t('Recorded duration')); ?></option>
+                    <option value="reserved"><?php p($l->t('Reservation')); ?></option>
+                    <option value="id">ID</option>
+                </select></label>
+                <label><?php p($l->t('Sort direction')); ?><select id="hc-log-jobs-direction">
+                    <option value="ASC"><?php p($l->t('Ascending')); ?></option>
+                    <option value="DESC"><?php p($l->t('Descending')); ?></option>
+                </select></label>
+                <button type="submit" class="primary" id="hc-log-jobs-refresh"><?php p($l->t('Apply / refresh')); ?></button>
+            </form>
+            <p class="hc-log-muted"><?php p($l->t('Read-only registry. A recorded start does not prove success; a reservation does not prove that the job is running.')); ?></p>
+            <div class="hc-log-jobs-table-toolbar">
+                <p id="hc-log-jobs-status" role="status" aria-live="polite"></p>
+                <button type="button" id="hc-log-jobs-reset-columns"><?php p($l->t('Reset column widths')); ?></button>
+            </div>
+            <div id="hc-log-jobs-table-wrap" class="hc-log-jobs-table-wrap" tabindex="0" role="region" aria-label="<?php p($l->t('Cron / background jobs')); ?>">
+                <table id="hc-log-jobs-table" class="hc-log-jobs-table">
+                    <colgroup>
+                        <col id="hc-log-jobs-col-app"><col id="hc-log-jobs-col-class"><col id="hc-log-jobs-col-start"><col id="hc-log-jobs-col-check"><col id="hc-log-jobs-col-reserve"><col id="hc-log-jobs-col-duration">
+                    </colgroup>
+                    <thead><tr>
+                        <?php foreach (['app'=>'Application','class'=>'Job class','start'=>'Last start','check'=>'Scheduler timestamp','reserve'=>'Reservation','duration'=>'Recorded duration'] as $sColumn=>$sColumnLabel): ?>
+                            <th scope="col">
+                                <span><?php p($l->t($sColumnLabel)); ?><?php if ($sColumn === 'class') { ?> / ID<?php } ?></span>
+                                <span class="hc-log-jobs-column-grip" id="hc-log-jobs-grip-<?php p($sColumn); ?>" role="separator" aria-orientation="vertical" aria-label="<?php p($l->t('Resize column') . ': ' . $l->t($sColumnLabel)); ?>" title="<?php p($l->t('Drag or use arrow keys to resize column')); ?>" tabindex="0"></span>
+                            </th>
+                        <?php endforeach; ?>
+                    </tr></thead>
+                    <tbody id="hc-log-jobs-rows"></tbody>
+                </table>
+            </div>
+            <div class="hc-log-jobs-pagination">
+                <button type="button" id="hc-log-jobs-prev" disabled><?php p($l->t('Previous page')); ?></button>
+                <span id="hc-log-jobs-page"></span>
+                <button type="button" id="hc-log-jobs-next" disabled><?php p($l->t('Next page')); ?></button>
+            </div>
+        </section>
+    </div>
     <div id="hc-log-settings-host" hidden>
         <section id="hc-log-settings" class="hc-log-settings-card">
             <div class="hc-log-settings-tabs" role="tablist" aria-label="<?php p($l->t('Settings')); ?>">
-                <?php foreach (['display'=>'Display','export'=>'Backup and export','cleanup'=>'Delete log','maintenance'=>'Maintenance plans','notifications'=>'NTFY notifications','native-notifications'=>'Nextcloud notifications','about'=>'About'] as $sTab => $sLabel): ?>
+                <?php foreach (['display'=>'Display','export'=>'Backup and export','cleanup'=>'Delete log','maintenance'=>'Maintenance plans','notifications'=>'NTFY notifications','native-notifications'=>'Nextcloud notifications','external-logging'=>'External logging','about'=>'About'] as $sTab => $sLabel): ?>
                     <button type="button" id="hc-log-tab-<?php p($sTab); ?>" role="tab" aria-controls="hc-log-panel-<?php p($sTab); ?>" aria-selected="<?php p($sTab === 'display' ? 'true' : 'false'); ?>" tabindex="<?php p($sTab === 'display' ? '0' : '-1'); ?>"><?php p($l->t($sLabel)); ?></button>
                 <?php endforeach; ?>
             </div>
@@ -408,6 +469,72 @@ $aLevels = ['Debug','Info','Warning','Error','Fatal'];
                 <p id="hc-log-<?php p($sChannel); ?>-gap" class="hc-log-muted" hidden><?php p($l->t('A log collection gap was detected; counts may be incomplete.')); ?></p>
             </div>
             <?php endforeach; ?>
+            <div id="hc-log-panel-external-logging" class="hc-log-settings-panel" role="tabpanel" aria-labelledby="hc-log-tab-external-logging" hidden>
+                <form id="hc-log-forward-form" class="hc-log-ntfy-form">
+                    <fieldset id="hc-log-forward-fields" class="hc-log-ntfy-fields" disabled>
+                        <legend><?php p($l->t('External logging')); ?></legend>
+                        <label class="hc-log-checkbox"><input type="checkbox" id="hc-log-forward-enabled"><?php p($l->t('Enable external logging')); ?></label>
+                        <p class="hc-log-muted"><?php p($l->t('Global administrator setting. Full individual records may contain sensitive data. Use a trusted server.')); ?></p>
+                        <div class="hc-log-ntfy-grid">
+                            <fieldset>
+                                <legend><?php p($l->t('Server')); ?></legend>
+                                <label><?php p($l->t('Transport')); ?>
+                                    <select id="hc-log-forward-transport">
+                                        <option value="udp4">Syslog RFC5424 – UDP (IPv4)</option>
+                                        <option value="tcp">Syslog RFC5424 – TCP</option>
+                                        <option value="tls">Syslog RFC5424 – TLS</option>
+                                        <option value="gelf">Graylog GELF HTTP(S)</option>
+                                    </select>
+                                </label>
+                                <div id="hc-log-forward-syslog">
+                                    <label><?php p($l->t('Hostname / IP address')); ?><input id="hc-log-forward-host" type="text" maxlength="253" placeholder="graylog.example.org" spellcheck="false"></label>
+                                    <label><?php p($l->t('Port')); ?><input id="hc-log-forward-port" type="number" min="1" max="65535" step="1"></label>
+                                    <label><?php p($l->t('Syslog facility')); ?><select id="hc-log-forward-facility">
+                                        <?php foreach (['kern','user','mail','daemon','auth','syslog','lpr','news','uucp','clock','authpriv','ftp','ntp','audit','alert','clock2','local0','local1','local2','local3','local4','local5','local6','local7'] as $nFacility=>$sFacility): ?>
+                                            <option value="<?php p($nFacility); ?>"><?php p($sFacility); ?> (<?php p($nFacility); ?>)</option>
+                                        <?php endforeach; ?>
+                                    </select></label>
+                                </div>
+                                <div id="hc-log-forward-gelf" hidden>
+                                    <label>GELF URL<input id="hc-log-forward-url" type="url" maxlength="512" placeholder="https://graylog.example.org/gelf"></label>
+                                    <label class="hc-log-checkbox"><input type="checkbox" id="hc-log-forward-allowLocal"><?php p($l->t('Allow local network destination')); ?></label>
+                                    <label class="hc-log-checkbox"><input type="checkbox" id="hc-log-forward-allowHttp"><?php p($l->t('Allow unencrypted HTTP')); ?></label>
+                                    <label><?php p($l->t('Authorization header (optional)')); ?><input id="hc-log-forward-header" type="text" placeholder="Authorization" maxlength="64"></label>
+                                    <label><?php p($l->t('Header value (optional)')); ?><input id="hc-log-forward-secret" type="password" maxlength="1024" autocomplete="new-password"></label>
+                                    <label id="hc-log-forward-remove-row" class="hc-log-checkbox" hidden><input type="checkbox" id="hc-log-forward-remove"><?php p($l->t('Remove saved token')); ?></label>
+                                </div>
+                                <label><?php p($l->t('Source name')); ?><input id="hc-log-forward-source" type="text" maxlength="128" spellcheck="false" required></label>
+                            </fieldset>
+                            <fieldset>
+                                <legend><?php p($l->t('Filters')); ?></legend>
+                                <label class="hc-log-checkbox"><input type="checkbox" id="hc-log-forward-all"><?php p($l->t('All levels')); ?></label>
+                                <?php foreach ($aLevels as $nLevel=>$sLevel): ?>
+                                    <label class="hc-log-checkbox"><input type="checkbox" id="hc-log-forward-level-<?php p($nLevel); ?>"><?php p($l->t($sLevel)); ?></label>
+                                <?php endforeach; ?>
+                                <label><?php p($l->t('Applications (comma separated, empty = all)')); ?><input id="hc-log-forward-apps" type="text" maxlength="2048" placeholder="hc_hclogmanager, core"></label>
+                                <p class="hc-log-muted"><?php p($l->t('Every matching new entry is forwarded separately. No duplicate suppression.')); ?></p>
+                                <p class="hc-log-muted"><?php p($l->t('UDP and TCP do not confirm receipt. Prefer TLS or HTTPS for sensitive logs.')); ?></p>
+                            </fieldset>
+                        </div>
+                        <label class="hc-log-checkbox"><input type="checkbox" id="hc-log-forward-confirm"><?php p($l->t('I authorize forwarding detailed logs to this destination.')); ?></label>
+                        <label id="hc-log-forward-move-row" class="hc-log-checkbox" hidden><input type="checkbox" id="hc-log-forward-move"><?php p($l->t('I authorize moving pending entries to the new destination.')); ?></label>
+                        <div class="hc-log-ntfy-actions">
+                            <button type="submit" class="primary" id="hc-log-forward-save"><?php p($l->t('Save settings')); ?></button>
+                            <button type="button" id="hc-log-forward-test" disabled><?php p($l->t('Send test message')); ?></button>
+                            <button type="button" id="hc-log-forward-purge" disabled><?php p($l->t('Discard pending queue')); ?></button>
+                        </div>
+                    </fieldset>
+                </form>
+                <button type="button" id="hc-log-forward-refresh"><?php p($l->t('Refresh')); ?></button>
+                <p id="hc-log-forward-status" role="status" aria-live="polite"></p>
+                <div id="hc-log-forward-state" class="hc-log-ntfy-state" hidden>
+                    <?php foreach (['pending'=>'Pending entries','size'=>'Queue size','sent'=>'Transferred entries','skipped'=>'Skipped invalid entries','discarded'=>'Discarded entries','last'=>'Last transfer','retry'=>'Next retry','result'=>'Transfer status'] as $sField=>$sTitle): ?>
+                        <div><span><?php p($l->t($sTitle)); ?></span><strong id="hc-log-forward-<?php p($sField); ?>">–</strong></div>
+                    <?php endforeach; ?>
+                </div>
+                <p id="hc-log-forward-gap" class="hc-log-muted" hidden><?php p($l->t('A log collection gap was detected; counts may be incomplete.')); ?></p>
+                <p id="hc-log-forward-blocked" class="hc-log-muted" hidden><?php p($l->t('Queue limit reached. Log collection and cleanup may be delayed.')); ?></p>
+            </div>
             <div id="hc-log-panel-about" class="hc-log-settings-panel" role="tabpanel" aria-labelledby="hc-log-tab-about" hidden><div id="hc-log-about-host"></div></div>
         </section>
     </div>

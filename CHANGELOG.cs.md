@@ -1,5 +1,23 @@
 # Historie změn
 
+## 1.2.2 — 2026-12-23
+
+- Celoplošný přehled Cronu s čitelnými názvy aplikací a tříd, zalamováním dlouhých údajů, pevnou hlavičkou a posuvem tabulky.
+- Ruční nastavení šířky všech sloupců myší, dotykem i klávesnicí, automatické přizpůsobení a obnovení výchozích šířek.
+- Aktualizováno všech 11 překladů, veřejná uživatelská příručka a regresní testy.
+
+## 1.2.1 — 2026-12-23
+
+- Správcovský přehled Cron / úlohy na pozadí všech registrovaných úloh Nextcloudu včetně neidentifikovaných tříd, s vlastníkem, přesným ID, posledním zaznamenaným spuštěním, časem plánovače, rezervací a dobou běhu.
+- Vyhledávání, filtry aplikací a stavů, řazení, stránkování a aktivita plánovače; pouze pro čtení, bez vytváření či změn úloh a bez zpřístupnění jejich argumentů.
+- Lokalizované rozhraní a česká i anglická dokumentace.
+
+## 1.2.0 — 2026-12-23
+
+- Volitelné externí logování do Graylogu a dalších přijímačů přes Syslog RFC5424 (UDP/IPv4, TCP, TLS) nebo GELF HTTP(S), s úplnými jednotlivými JSON záznamy, filtry úrovní a aplikací a testovací zprávou.
+- Trvalá šifrovaná fronta, opakování, řízení zaplnění a stav přenosu; výslovný souhlas správce, bez potlačování duplicit a automatického přehrávání historie.
+- Aktualizované vícejazyčné nastavení a česká i anglická dokumentace s nastavením přijímače a limity přenosu.
+
 ## 1.1.0 — 2026-12-22
 
 - Volitelné notifikace NTFY: veřejný nebo vlastní server, kanál, nepovinný přístupový token, výběr úrovní logu a testovací zpráva.

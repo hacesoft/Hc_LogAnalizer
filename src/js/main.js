@@ -19,7 +19,10 @@
  * 2026-12-21 / 1.0.21: neutrální ilustrační čas pro náhled formátu.
  * 2026-12-21 / 1.0.22: související aplikace, společný filtr chyb a přímý odkaz.
  * 2026-12-21 / 1.0.23: globální plánovaná údržba.
- * 2026-12-22 / 1.0.24: sdílený formulář nezávislých notifikačních kanálů. */
+ * 2026-12-22 / 1.0.24: sdílený formulář nezávislých notifikačních kanálů.
+ * 2026-12-23 / 1.2.0: nastavení externího logování.
+ * 2026-12-23 / 1.2.1: správcovský přehled cronu.
+ * 2026-12-23 / 1.2.2: celoplošný přehled a nastavitelné šířky sloupců. */
 // -------------------------------------------------------------------
 /** Spustí aplikaci po načtení DOM. @returns {void} */
 function fnStartLogManager() {
@@ -40,7 +43,7 @@ function fnStartLogManager() {
     let sPeriod = 'all';
     let oCleanupPolicy = {backup:true,limit:5};
     let bStatBusy = false, sNoteDay = '', bPolicyBusy = false;
-    const aSettingsTabs = ['display','export','cleanup','maintenance','notifications','native-notifications','about'];
+    const aSettingsTabs = ['display','export','cleanup','maintenance','notifications','native-notifications','external-logging','about'];
     let aMaintenancePlans = [], nMaintenanceLimit = 20, bMaintenanceLoaded = false, bMaintenanceBusy = false, oMaintenanceEdit = null;
     const oMaintenanceActions = Object.freeze({backup:'Backup only',delete:'Delete only',backup_delete:'Backup then delete'});
     const aMaintenanceDays = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
@@ -317,6 +320,7 @@ function fnStartLogManager() {
             fnEl('panel-'+sName).hidden = !bActive;
         }
         if (sTab === 'notifications' || sTab === 'native-notifications') oNotificationForms[sTab].load();
+        if (sTab === 'external-logging') oExternalLoggingForm.load();
         if (sTab === 'maintenance' && fnEl('maintenance-form').hidden) fnLoadMaintenance();
         if (sTab === 'about' && !oAbout) {
             oAbout = oCore.about.mount(fnEl('about-host'),{app:{id:sApp},heading:false});
@@ -1093,7 +1097,7 @@ function fnStartLogManager() {
         if (oBody!==null) oOptions.body=JSON.stringify(oBody);
         const [sEndpoint,sQuery]=sPath.split('?',2);
         const oResponse=await fetch(OC.generateUrl('/apps/'+sApp+'/api/'+sEndpoint)+(sQuery?'?'+sQuery:''),oOptions);
-        const sFallback = (sEndpoint.startsWith('notifications') || sEndpoint.startsWith('native-notifications')) ? 'Notifications unavailable.' : sEndpoint.startsWith('maintenance-plans') ? 'Maintenance unavailable.' : 'Statistics unavailable.';
+        const sFallback = (sEndpoint.startsWith('notifications') || sEndpoint.startsWith('native-notifications')) ? 'Notifications unavailable.' : sEndpoint.startsWith('maintenance-plans') ? 'Maintenance unavailable.' : sEndpoint.startsWith('external-logging') ? 'External logging unavailable.' : sEndpoint==='background-jobs' ? 'Background jobs unavailable.' : 'Statistics unavailable.';
         const oData = await oResponse.json().catch(() => null);
         if (!oData || typeof oData !== 'object' || Array.isArray(oData)) {
             throw new Error(fnT(sFallback) + ' (HTTP ' + oResponse.status + ')');
@@ -1759,6 +1763,316 @@ function fnStartLogManager() {
 
     // -------------------------------------------------------------------
     /** Inicializuje rozhraní a registruje sdílené Core. @returns {Promise<void>} Stav inicializace. */
+    // -------------------------------------------------------------------
+    /**
+     * Samostatný globální profil externích logů a jeho stav.
+     * @returns {object} Inicializace a načtení.
+     */
+    function fnExternalLoggingForm() {
+        const fnField = sName => fnEl('forward-'+sName);
+        const aText = ['transport','host','source','apps','url','header'];
+        const aBool = ['enabled','allowLocal','allowHttp'];
+        let oLoaded=null, bBusy=false, bDirty=false;
+        const oResults={ready:'Ready',sending:'Sending',accepted:'HTTP accepted',sent:'Written to socket',failed:'Transfer failed',oversized:'UDP message too large'};
+
+        // -------------------------------------------------------------------
+        /** Nastaví dostupnost akcí a příslušné vstupy. */
+        function fnControls() {
+            const bGelf=fnField('transport').value==='gelf';
+            fnField('syslog').hidden=bGelf;fnField('gelf').hidden=!bGelf;
+            fnField('url').disabled=!bGelf;fnField('secret').disabled=!bGelf;
+            fnField('remove-row').hidden=!bGelf || !oLoaded?.hasSecret;
+            fnField('move-row').hidden=!oLoaded || oLoaded.settings.enabled || !oLoaded.status.pending || fnField('enabled').checked;
+            fnField('fields').disabled=bBusy || !oLoaded;
+            fnField('test').disabled=bBusy || bDirty || !oLoaded || !(bGelf?oLoaded.settings.url:oLoaded.settings.host);
+            fnField('purge').disabled=bBusy || bDirty || !oLoaded || oLoaded.settings.enabled || !oLoaded.status.pending;
+            fnField('save').disabled=bBusy || !oLoaded || !bDirty || (fnField('enabled').checked && !fnField('confirm').checked);
+            fnField('refresh').disabled=bBusy;
+            const nSelected=aLevels.filter((sLevel,nLevel)=>fnField('level-'+nLevel).checked).length;
+            fnField('all').checked=nSelected===5;fnField('all').indeterminate=nSelected>0 && nSelected<5;
+        }
+
+        // -------------------------------------------------------------------
+        /** Zobrazí uložený profil bez citlivého textu. @param {object} oData Odpověď. */
+        function fnAccept(oData) {
+            oLoaded=oData;bDirty=false;
+            for (const sKey of aText) fnField(sKey).value=oData.settings[sKey];
+            for (const sKey of aBool) fnField(sKey).checked=oData.settings[sKey];
+            for (const sKey of ['port','facility']) fnField(sKey).value=String(oData.settings[sKey]);
+            for (let nLevel=0;nLevel<5;++nLevel) fnField('level-'+nLevel).checked=oData.settings.levels.includes(nLevel);
+            fnField('secret').value='';fnField('remove').checked=false;fnField('confirm').checked=false;fnField('move').checked=false;
+            const oState=oData.status;
+            for (const sKey of ['pending','sent','skipped','discarded']) fnField(sKey).textContent=Number(oState[sKey]).toLocaleString();
+            fnField('size').textContent=(oState.bytes/1048576).toFixed(2)+' MiB';
+            fnField('last').textContent=fnNtfyDate(oState.lastSent,Intl.DateTimeFormat().resolvedOptions().timeZone);
+            fnField('retry').textContent=fnNtfyDate(oState.retryAt,Intl.DateTimeFormat().resolvedOptions().timeZone);
+            fnField('result').textContent=fnT(oResults[oState.lastResult] || 'Transfer failed');
+            fnField('gap').hidden=!oState.gap;fnField('blocked').hidden=!oState.blocked;fnField('state').hidden=false;
+        }
+
+        // -------------------------------------------------------------------
+        /** Provede API operaci a obnoví stav. @param {string} sSuffix Cesta. @param {string} sMethod Metoda. @param {object|null} oBody Data. */
+        async function fnAction(sSuffix='',sMethod='GET',oBody=null) {
+            if (bBusy) return;
+            bBusy=true;fnControls();
+            try {
+                const oData=await fnStatsApi('external-logging'+sSuffix,sMethod,oBody);
+                fnAccept(oData);
+                fnField('status').textContent=sSuffix==='/test'?fnT(oResults[oData.testResult] || 'Transfer failed'):sMethod==='GET'?'':fnT('Settings saved.');
+            } catch (oError) {fnField('status').textContent=oError.message;}
+            finally {bBusy=false;fnControls();}
+        }
+
+        // -------------------------------------------------------------------
+        /** Načte profil, při přepnutí karty nezahazuje rozepsanou změnu. */
+        function fnLoad() {if (!bDirty) fnAction();}
+
+        // -------------------------------------------------------------------
+        /** Zpracuje formulář a explicitní souhlas. @param {Event} oEvent Událost. */
+        function fnSave(oEvent) {
+            oEvent.preventDefault();
+            const oValues={};
+            for (const sKey of aText) oValues[sKey]=fnField(sKey).value.trim();
+            for (const sKey of aBool) oValues[sKey]=fnField(sKey).checked;
+            for (const sKey of ['port','facility']) oValues[sKey]=Number(fnField(sKey).value);
+            oValues.levels=aLevels.map((sLevel,nLevel)=>nLevel).filter(nLevel=>fnField('level-'+nLevel).checked);
+            if (oValues.transport!=='gelf') {oValues.url='';oValues.header='';oValues.allowLocal=false;oValues.allowHttp=false;}
+            else {oValues.host='';}
+            fnAction('','PUT',{values:oValues,secret:oValues.transport==='gelf'?fnField('secret').value:'',removeSecret:oValues.transport!=='gelf'||fnField('remove').checked,confirmed:fnField('confirm').checked,movePending:!fnField('move-row').hidden && fnField('move').checked});
+        }
+
+        // -------------------------------------------------------------------
+        /** Připojí události a načte pouze při otevření karty. */
+        function fnInitForward() {
+            fnField('form').onsubmit=fnSave;
+            fnField('form').addEventListener('input',oEvent=>{
+                if (oEvent.target===fnField('all')) for (let nLevel=0;nLevel<5;++nLevel) fnField('level-'+nLevel).checked=fnField('all').checked;
+                if (oEvent.target!==fnField('confirm') && oEvent.target!==fnField('move')) {bDirty=true;fnField('confirm').checked=false;fnField('move').checked=false;}
+                fnControls();
+            });
+            fnField('refresh').onclick=()=>{if (!bDirty || window.confirm(fnT('Discard unsaved changes?'))) fnAction();};
+            fnField('test').onclick=()=>fnAction('/test','POST',{});
+            fnField('purge').onclick=()=>{if (window.confirm(fnT('Discard pending queue? Original log entries are not deleted.'))) fnAction('/purge','POST',{confirmed:true});};
+        }
+        return {load:fnLoad,init:fnInitForward};
+    }
+    const oExternalLoggingForm=fnExternalLoggingForm();
+
+
+    // -------------------------------------------------------------------
+    /**
+     * Připojí pouze čtecí dialog registrovaných úloh s nezávislými filtry.
+     * @returns {object} Inicializace a otevření.
+     */
+    function fnBackgroundJobsForm() {
+        const fnField=sName=>fnEl('jobs-'+sName);
+        const oOwnerLabels={core:'Nextcloud core',enabled:'App enabled',disabled:'App disabled',unknown:'Unidentified application'};
+        let oApplied=null,nPage=0,nPages=1,bBusy=false;
+        const aColumns=['app','class','start','check','reserve','duration'];
+        const aMin=[160,245,125,125,125,100],aWeights=[.18,.40,.12,.12,.12,.06];
+        const nMax=1800,nMinTotal=aMin.reduce((nSum,nWidth)=>nSum+nWidth,0);
+        let aWidths=null,bManual=false,nLastFit=0,oObserver=null,oDrag=null,bOpen=false;
+
+
+        // -------------------------------------------------------------------
+        /** Nastaví skutečné šířky a přístupné hodnoty úchytů. @param {number[]} aValues Šířky v pixelech. */
+        function fnApplyWidths(aValues) {
+            aWidths=aValues.map((nWidth,nIndex)=>Math.max(aMin[nIndex],Math.min(nMax,Math.round(nWidth))));
+            for (const [nIndex,sKey] of aColumns.entries()) {
+                fnField('col-'+sKey).style.width=aWidths[nIndex]+'px';
+                const hGrip=fnField('grip-'+sKey);
+                hGrip.setAttribute('aria-valuemin',String(aMin[nIndex]));
+                hGrip.setAttribute('aria-valuemax',String(nMax));
+                hGrip.setAttribute('aria-valuenow',String(aWidths[nIndex]));
+            }
+            fnField('table').style.width=aWidths.reduce((nSum,nWidth)=>nSum+nWidth,0)+'px';
+        }
+
+
+        // -------------------------------------------------------------------
+        /** Rozdělí dostupnou šířku, ruční nastavení nemění. @param {boolean} bForce Přepočítat i beze změny prostoru. */
+        function fnFitColumns(bForce=false) {
+            if (bManual) return;
+            const nWidth=fnField('table-wrap').clientWidth;
+            if (nWidth<=0||(!bForce&&nLastFit===nWidth)) return;
+            nLastFit=nWidth;
+            const nExtra=Math.max(0,nWidth-nMinTotal);
+            const aValues=aMin.map((nMin,nIndex)=>nMin+Math.floor(nExtra*aWeights[nIndex]));
+            aValues[aValues.length-1]+=Math.max(0,nWidth-aValues.reduce((nSum,nValue)=>nSum+nValue,0));
+            fnApplyWidths(aValues);
+        }
+
+
+        // -------------------------------------------------------------------
+        /** Upraví pouze jeden sloupec, ostatní ponechá čitelné. @param {number} nIndex Index. @param {number} nWidth Šířka. */
+        function fnResizeColumn(nIndex,nWidth) {
+            if (!aWidths) fnFitColumns(true);
+            if (!aWidths) return;
+            bManual=true;
+            const aValues=[...aWidths];aValues[nIndex]=nWidth;fnApplyWidths(aValues);
+        }
+
+
+        // -------------------------------------------------------------------
+        /** Ukončí přetahování včetně zrušeného dotyku či zavření dialogu. */
+        function fnEndDrag() {
+            if (!oDrag) return;
+            const {hGrip,nPointerId}=oDrag;oDrag=null;
+            delete fnField('table-wrap').dataset.resizing;
+            delete hGrip.dataset.dragging;
+            if (hGrip.hasPointerCapture(nPointerId)) hGrip.releasePointerCapture(nPointerId);
+        }
+
+
+        // -------------------------------------------------------------------
+        /** Připojí myš, dotyk a klávesnici k jednotlivým oddělovačům. */
+        function fnInitColumns() {
+            for (const [nIndex,sKey] of aColumns.entries()) {
+                const hGrip=fnField('grip-'+sKey);
+                hGrip.onpointerdown=oEvent=>{
+                    if (oEvent.button!==0||oDrag) return;
+                    if (!aWidths) fnFitColumns(true);
+                    if (!aWidths) return;
+                    oEvent.preventDefault();oEvent.stopPropagation();hGrip.focus({preventScroll:true});
+                    hGrip.setPointerCapture(oEvent.pointerId);
+                    oDrag={hGrip,nPointerId:oEvent.pointerId,nStartX:oEvent.clientX,nStartWidth:aWidths[nIndex]};
+                    hGrip.dataset.dragging='true';fnField('table-wrap').dataset.resizing='true';
+                };
+                hGrip.onpointermove=oEvent=>{
+                    if (!oDrag||oDrag.nPointerId!==oEvent.pointerId||oDrag.hGrip!==hGrip) return;
+                    fnResizeColumn(nIndex,oDrag.nStartWidth+oEvent.clientX-oDrag.nStartX);
+                };
+                hGrip.onpointerup=hGrip.onpointercancel=hGrip.onlostpointercapture=oEvent=>{
+                    if (oDrag&&oDrag.nPointerId===oEvent.pointerId&&oDrag.hGrip===hGrip) fnEndDrag();
+                };
+                hGrip.onkeydown=oEvent=>{
+                    if (!['ArrowLeft','ArrowRight','Home','End'].includes(oEvent.key)) return;
+                    if (!aWidths) fnFitColumns(true);
+                    if (!aWidths) return;
+                    oEvent.preventDefault();oEvent.stopPropagation();
+                    const nStep=oEvent.shiftKey?48:16;
+                    const nWidth=oEvent.key==='Home'?aMin[nIndex]:oEvent.key==='End'?nMax:aWidths[nIndex]+(oEvent.key==='ArrowRight'?nStep:-nStep);
+                    fnResizeColumn(nIndex,nWidth);
+                };
+            }
+            fnField('reset-columns').onclick=()=>{
+                fnEndDrag();bManual=false;fnFitColumns(true);fnField('table-wrap').scrollLeft=0;
+            };
+        }
+
+
+        // -------------------------------------------------------------------
+        /** Zobrazí datum ve formátu správce, nula není datum. @param {number} nTime Unix sekundy. @returns {string} Datum. */
+        function fnJobDate(nTime) {
+            if (!(nTime>0)) return '–';
+            const oDate=new Date(nTime*1000);
+            if (!Number.isFinite(oDate.getTime())) return '–';
+            return fnFormatLogTime(oDate.toISOString(),oSettings.timeFormat,oSettings.timeZone);
+        }
+
+        // -------------------------------------------------------------------
+        /** Vytvoří buňku výhradně z textu API. @param {HTMLElement} hRow Řádek. @param {string} sValue Hodnota. @param {string} sSecond Druhý řádek. @returns {HTMLElement} Buňka. */
+        function fnCell(hRow,sValue,sSecond='') {
+            const hCell=document.createElement('td');
+            const hText=document.createElement('span');hText.textContent=sValue;hCell.append(hText);
+            if (sSecond) {const hSmall=document.createElement('small');hSmall.textContent=sSecond;hCell.append(hSmall);}
+            hRow.append(hCell);return hCell;
+        }
+
+        // -------------------------------------------------------------------
+        /** Aktualizuje ovládání a stránkování. */
+        function fnControls() {
+            for (const sKey of ['search','app','state','sort','direction','refresh']) fnField(sKey).disabled=bBusy;
+            fnField('prev').disabled=bBusy||!oApplied||nPage<=0;
+            fnField('next').disabled=bBusy||!oApplied||nPage+1>=nPages;
+        }
+
+        // -------------------------------------------------------------------
+        /** Zobrazí živý stav registru bez interpretace rezervace jako skutečného běhu. @param {object} oData Výsledek. */
+        function fnRender(oData) {
+            nPage=oData.page;nPages=Math.max(1,Math.ceil(oData.total/oData.pageSize));
+            fnField('mode').textContent=({cron:'Cron',ajax:'AJAX',webcron:'Webcron'})[oData.mode]||'–';
+            fnField('last-cron').textContent=fnJobDate(oData.lastCron);
+            fnField('total').textContent=Number(oData.total).toLocaleString();
+            fnField('page').textContent=(nPage+1)+' / '+nPages;
+            const hApp=fnField('app');const sSelected=hApp.value;
+            hApp.replaceChildren(new Option(fnT('All applications'),''));
+            for (const oApp of oData.apps) hApp.append(new Option(oApp.id==='core'?fnT('Nextcloud core'):oApp.name+' ('+oApp.id+')',oApp.id));
+            if (sSelected && !oData.apps.some(oApp=>oApp.id===sSelected)) hApp.append(new Option(sSelected,sSelected));
+            hApp.value=sSelected;
+            const hRows=fnField('rows');hRows.replaceChildren();
+            for (const oJob of oData.rows) {
+                const hRow=document.createElement('tr');
+                const sOwner=fnT(oOwnerLabels[oJob.ownerState]||'Unidentified application');
+                const sApp=oJob.appName?(oJob.app==='core'?fnT('Nextcloud core'):oJob.appName):sOwner;
+                const hOwner=fnCell(hRow,sApp,oJob.app && oJob.ownerState!=='core'?oJob.app+' · '+sOwner:'');
+                hOwner.dataset.owner=oJob.ownerState;
+                fnCell(hRow,oJob.class,'ID: '+oJob.id);
+                fnCell(hRow,oJob.lastRun>0?fnJobDate(oJob.lastRun):fnT('No recorded start'));
+                fnCell(hRow,fnJobDate(oJob.lastChecked));
+                fnCell(hRow,fnJobDate(oJob.reservedAt));
+                fnCell(hRow,oJob.lastRun>0?Number(oJob.duration).toLocaleString()+' s':'–');
+                hRows.append(hRow);
+            }
+            fnField('status').textContent=oData.rows.length?fnT('Updated')+': '+fnJobDate(oData.updated):fnT('No matching jobs.');
+        }
+
+        // -------------------------------------------------------------------
+        /** Načte stránku se zmrazenými filtry a ošetří chybu bez skrytého zastaralého přehledu. @param {number} nWanted Stránka. @param {boolean} bApply Přečíst nové filtry. */
+        async function fnLoadJobs(nWanted=0,bApply=true) {
+            if (bBusy) return;
+            if (bApply||!oApplied) oApplied={search:fnField('search').value.trim(),app:fnField('app').value,status:fnField('state').value,sort:fnField('sort').value,direction:fnField('direction').value};
+            bBusy=true;fnControls();fnField('status').textContent=fnT('Loading…');
+            try {
+                const oData=await fnStatsApi('background-jobs?'+new URLSearchParams({...oApplied,page:String(nWanted)}));
+                fnRender(oData);
+            } catch (oError) {
+                fnField('rows').replaceChildren();fnField('total').textContent='–';fnField('mode').textContent='–';fnField('last-cron').textContent='–';
+                fnField('page').textContent='';nPage=0;nPages=1;oApplied=null;
+                fnField('status').textContent=oError.message;
+            } finally {bBusy=false;fnControls();}
+        }
+
+        // -------------------------------------------------------------------
+        /** Otevře samostatnou kartu, načítá pouze metadata. */
+        function fnOpenJobs() {
+            if (bOpen) return;
+            fnMenu(false);
+            const hJobs=fnEl('jobs');
+            const oDialog=oCore.dialogs.open({
+                title:fnT('Cron / background jobs'),content:hJobs,size:'large',closeLabel:fnT('Close'),
+                onClose:()=>{
+                    fnEndDrag();
+                    if (oObserver) {oObserver.disconnect();oObserver=null;}
+                    window.removeEventListener('resize',fnFitColumnsOnResize);
+                    bOpen=false;fnEl('jobs-host').append(hJobs);
+                }
+            });
+            bOpen=true;oDialog.element.classList.add('hc-log-jobs-dialog');
+            fnFitColumns(true);
+            if (typeof ResizeObserver==='function') {
+                oObserver=new ResizeObserver(fnFitColumnsOnResize);oObserver.observe(fnField('table-wrap'));
+            }
+            window.addEventListener('resize',fnFitColumnsOnResize);
+            fnLoadJobs(0,true);
+        }
+
+        // -------------------------------------------------------------------
+        /** Přepočítá automatické šířky při změně velikosti prostoru. */
+        function fnFitColumnsOnResize() {fnFitColumns();}
+
+
+        // -------------------------------------------------------------------
+        /** Připojí události filtrování, stránkování a otevření. */
+        function fnInitJobs() {
+            fnInitColumns();fnField('open').onclick=fnOpenJobs;
+            fnField('form').onsubmit=oEvent=>{oEvent.preventDefault();fnLoadJobs(0,true);};
+            fnField('prev').onclick=()=>fnLoadJobs(nPage-1,false);
+            fnField('next').onclick=()=>fnLoadJobs(nPage+1,false);
+        }
+        return {init:fnInitJobs};
+    }
+
     async function fnInit() {
         try {
             if (!oCore) throw new Error('Core unavailable');
@@ -1784,6 +2098,7 @@ function fnStartLogManager() {
         fnEl('menu-close').onclick=()=>fnMenu(false);
         fnEl('settings-open').onclick=()=>fnOpenSettings();
         fnEl('statistics-open').onclick=fnOpenStatistics;
+        fnBackgroundJobsForm().init();
         fnEl('stat-load').onclick=()=>fnLoadStatistics(false);
         fnEl('stat-collect').onclick=()=>fnLoadStatistics(true);
         fnEl('stat-note-save').onclick=fnSaveNote;
@@ -1792,6 +2107,7 @@ function fnStartLogManager() {
         oNotificationForms['native-notifications'] = fnNotificationForm('native','native-notifications');
         for (const oForm of Object.values(oNotificationForms)) oForm.init();
         fnInitMaintenance();
+        oExternalLoggingForm.init();
         fnEl('policy-save').onclick=fnSavePolicy;
         await fnLoadPolicy();
         hRoot.addEventListener('keydown',oEvent=>{

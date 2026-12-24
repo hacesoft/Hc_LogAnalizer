@@ -6,6 +6,8 @@ Hc LogManager nabízí správcům Nextcloudu jednotné prostředí pro prohlíž
 
 ## Funkce
 
+- **Cron / úlohy na pozadí:** správcovský přehled registrovaných úloh Nextcloudu, příslušnosti k aplikacím, spuštění a stavu plánovače pouze pro čtení. Viz [úlohy na pozadí](docs/cz/UZIVATELSKA_PRIRUCKA.md#8-cron--úlohy-na-pozadí-od-121).
+- **Externí logování:** volitelné předávání úplných jednotlivých záznamů přes Syslog RFC5424 nebo Graylog GELF HTTP(S), filtry úrovní/aplikací, šifrovaná fronta a test. Viz [externí logování](docs/cz/UZIVATELSKA_PRIRUCKA.md#7-externí-logování-od-120).
 - **Prohlížeč logu:** filtry podle závažnosti, aplikace, textu a času; pět barevných počítadel úrovní, stránkování od nejnovějších a úplné JSON záznamy včetně podrobností výjimek.
 - **Výběr a export:** bilance označených záznamů na stránce i z celého filtrovaného množství, kontextové akce Smazat, Export a Invertovat výběr, stažení JSON/TXT/CSV a kopírování JSON.
 - **Widget Přehledu:** kompaktní widget pouze pro správce s nastavenou cestou k logu, velikostí, počtem čitelných záznamů, chybami a kritickými záznamy, všemi úrovněmi, přeskočenými záznamy a časem obnovení. Přímé otevření logu.

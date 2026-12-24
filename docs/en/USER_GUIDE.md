@@ -89,3 +89,40 @@ On desktop, the Delete log tab groups the scope and backup settings side by side
 Settings → NTFY notifications provides opt-in personal administrator profiles, testing, batching, daily summaries and volume alarms. See the [complete NTFY guide](NTFY.md).
 
 **Settings → Nextcloud notifications** offers the same scheduling, severity selection and alarms independently, directly in your Nextcloud bell. No external server or token is needed. See [native notifications](NTFY.md#native-nextcloud-notifications-since-1024).
+
+## 7. External logging (since 1.2.0)
+
+In contrast to NTFY and native notifications, external logging forwards **complete individual JSON records**, including any exception, trace and other original fields. Such records may contain personal data, IP addresses, file paths and credentials. Use only a trusted, access-controlled receiver, preferably encrypted transport; configure retention and access on that receiver as well. This global administrator setting is disabled on installation and upgrade.
+
+1. Open Settings → External logging. Choose a protocol, destination and source name (for example `Nextcloud`).
+2. Select all five severities or individual levels. Optionally enter comma-separated exact original app IDs; leave empty for all applications. Identical records are forwarded individually. There is no notification batching or duplicate suppression. The five Nextcloud levels map to syslog debug (7), informational (6), warning (4), error (3) and critical (2).
+3. Save the destination while forwarding is off and send a test. It contains synthetic data only. Check it in the external system; a successful socket write alone does not establish receipt.
+4. Enable forwarding and confirm the explicit authorization. Existing log entries are not replayed on initial enable; statistics collection must first catch up to the current complete log. After enabling, every newly read matching line is queued, including lines captured during application-managed cleanup. Nextcloud cron must be configured and running; transfer time depends on its actual schedule and backlog.
+
+### Graylog input examples
+
+- **Syslog UDP**, RFC5424, IPv4: create a Syslog UDP input on a reachable Graylog host and listening port (for example `graylog.example.org:1514`). Choose Syslog RFC5424 – UDP (IPv4), set host and port separately, pick a facility such as local0 (16) and save. The original JSON is the syslog message body. The input must be reachable over UDP. UDP is unencrypted and best effort; a sent packet can be lost, fragmented or truncated by the receiver.
+- **Syslog TCP/TLS**: choose a matching Syslog TCP input; octet-counted frames preserve the complete JSON message. TLS requires a certificate trusted by the Nextcloud host and matching the hostname. TCP without TLS is unencrypted; neither TCP nor TLS provides an application receipt.
+- **GELF HTTP(S)**: create a GELF HTTP input; configure e.g. `https://graylog.example.org/gelf` (include the actual port or reverse-proxy path). Explicitly allow a private-network HTTP destination if necessary. Plain HTTP requires separate opt-in and cannot carry a secret header. Optional authorization requires HTTPS; set the header name (Authorization or X-…) and value expected by the receiving input. Certificate checks stay enabled and redirects are not followed. Original JSON is in `full_message`, with a short summary and separate severity, original application and other selected fields. An HTTP 2xx indicates acceptance by the endpoint, not guaranteed final indexing.
+
+### Queue, retries and limits
+
+A dedicated persistent database queue stores encrypted complete records before the shared collection cursor advances. It holds up to 50,000 records or 128 MiB of encrypted payload. When full, matching records remain in the original file until the queue can accept them; statistics, notifications and application-managed cleaning may therefore be delayed. External rotation, deletion or truncation can prevent collection and may cause a gap. Invalid or over-1-MiB lines are counted as skipped. An RFC5424 UDP datagram larger than 65,000 bytes is retained rather than shortened. A receiver may enforce a smaller size. For these cases switch to TCP/TLS or GELF.
+
+The worker makes bounded attempts and backs off from one minute to at most one hour after failures. Status reports pending entries, queued bytes, transferred entries, skipped/discarded entries, last transfer, next retry and collection gaps. Socket writes and HTTP acceptances are not proof of final indexing. Network ambiguity or a crash between transfer and database confirmation may cause retries and duplicates; this is not exactly-once delivery. Each queued event has a stable event ID. The queue survives server restarts. Disabling forwarding pauses delivery, and new entries while disabled are not captured. To change the receiver, first disable forwarding. If records are pending, either re-enable the old receiver and let the queue drain, explicitly authorize moving pending records to the new destination while disabled, or explicitly discard the queue. Discarding does not remove source log records, and discarded copies are not replayed automatically. Save and enable again after checking the new destination.
+
+The test button is rate-limited to one test per 30 seconds; it does not transmit existing log records. Secrets are not shown after saving. NTFY and native notifications remain independent and never include raw log details.
+
+## 8. Cron / background jobs (since 1.2.1)
+
+Open **Cron / background jobs** in the left menu. This read-only overview displays the Nextcloud background-job registry, not the operating system's crontab, Docker jobs or every past execution. It does not create job instances, start, reschedule, unlock or delete jobs. All rows, including jobs whose classes or applications cannot be resolved, are available in pages of 100.
+
+Since version 1.2.2, the dialog uses almost the entire window. Long names wrap and column headers remain visible when scrolling. Drag the vertical divider in a column header to resize that column; touch and arrow keys also work (Shift for a larger step). Scroll horizontally on smaller displays. **Reset column widths** restores automatic sizing. Manual widths survive reopening the overview until the page is reloaded.
+
+- The header shows the configured scheduling mode (Cron, AJAX or Webcron), the most recent scheduler activity recorded by Nextcloud, and the number of registered jobs matching the filters.
+- Each row displays the original PHP class, exact numeric ID (preserved as text), associated app name and ID when identifiable, its enabled/disabled state, most recent recorded start, scheduler timestamp, reservation timestamp and recorded duration in seconds.
+- Search for a class fragment or an exact numeric ID. Filter by application namespace and by jobs with no recorded start, a recorded start, or a reservation. Sort by class, start, reservation, duration or ID in either direction. Refresh to see the current registry; rows may change while paging because Nextcloud is active.
+- Application ownership is inferred from installed app namespace metadata; core classes are identified separately. Unmapped classes may indicate a removed app or an atypical namespace, but the label is not proof of a fault. Job arguments are deliberately not selected or exposed, since they may contain private data.
+- The timestamps and duration are the values currently recorded in the native registry. A recorded start does not prove a successful completion; zero means no recorded start. Scheduler timestamps can be in the future (Nextcloud may postpone the next check); a nonzero reservation is not proof that the process is still running. A duration is the last stored value, not a live timer. Dates use the administrator's personal display mask and time zone.
+
+The overview is independent of the file log and remains available if it is missing. It does not build a new historical execution archive or derive the next execution time from assumptions about job intervals.

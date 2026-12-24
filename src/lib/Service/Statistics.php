@@ -4,6 +4,7 @@
  * Předpony: a pole, s text, n číslo, b bool, h stream, o objekt, fn funkce.
  * 2026-12-20 / 1.0.14: agregace UTC, poznámky, rozpoznané aktualizace a pozorované změny verzí.
  * 2026-12-21 / 1.0.18: transakční monotónní čítače pro anonymní notifikace.
+ * 2026-12-23 / 1.2.0: šifrovaná fronta detailních záznamů, společný transakční kurzor.
  */
 declare(strict_types=1);
 namespace OCA\HcHclogmanager\Service;
@@ -19,8 +20,8 @@ final class Statistics {
     private const LINE = 1048576;
 
     // -------------------------------------------------------------------
-    /** @param IDBConnection $oDb Databáze Nextcloudu. @param IConfig $oConfig Konfigurace serveru. @param IAppManager $oApps Aktivní aplikace. */
-    public function __construct(private IDBConnection $oDb, private IConfig $oConfig, private IAppManager $oApps) {}
+    /** @param IDBConnection $oDb Databáze Nextcloudu. @param IConfig $oConfig Konfigurace serveru. @param IAppManager $oApps Aktivní aplikace. @param ExternalLogQueue $oForward Externí fronta. */
+    public function __construct(private IDBConnection $oDb, private IConfig $oConfig, private IAppManager $oApps, private ExternalLogQueue $oForward) {}
 
     // -------------------------------------------------------------------
     /** Vrátí pouze serverem konfigurovanou cestu. @return string */
@@ -131,8 +132,8 @@ final class Statistics {
     }
 
     // -------------------------------------------------------------------
-    /** Zpracuje omezený snímek streamu. Kurzor a agregace se zapisují společně. @param resource $hFile Stream. @param array $aStat Metadata. @param array $aCursor Předchozí pozice. @param array $aState Stav. @return array Nový kurzor. */
-    private function scan($hFile,array $aStat,array $aCursor,array &$aState): array {
+    /** Zpracuje omezený snímek streamu. Kurzor a agregace se zapisují společně. @param resource $hFile Stream. @param array $aStat Metadata. @param array $aCursor Předchozí pozice. @param array $aState Stav. @param array|null $aCapture Stav externí fronty. @return array Nový kurzor. */
+    private function scan($hFile,array $aStat,array $aCursor,array &$aState,?array &$aCapture): array {
         $nOffset=(int)($aCursor['offset'] ?? 0);
         if ($nOffset>$aStat['size'] || ($nOffset && self::anchor($hFile,$nOffset)!==($aCursor['anchor'] ?? ''))) {
             $nOffset=0; $aCursor=[]; $aState['gap']=true; $aState['gapAt']=time(); $aState['notificationEpoch']=(int)($aState['notificationEpoch'] ?? 0)+1;
@@ -154,6 +155,8 @@ final class Statistics {
                 if ($bDiscard) $nOffset=ftell($hFile);
                 continue;
             }
+            // Plná fronta nesmí posunout kurzor za čekající skutečný řádek.
+            if ($aCapture!==null && !$this->oForward->capture($aCapture,$sLine,$bDiscard)) break;
             $aParsed=$bDiscard?null:self::parse($sLine);
             if ($aParsed===null) ++$nSkipped;
             else {
@@ -224,6 +227,10 @@ final class Statistics {
             $this->oDb->beginTransaction();
             try {
                 $aState=$this->state();
+                $aCapture=$this->oForward->beginCapture();
+                $nEpochBefore=(int)($aState['notificationEpoch']??0);
+                $bWaitOld=false;
+                $nOldRemaining=0;
                 $aState['notificationCounts'] ??= [0,0,0,0,0];
                 $aState['notificationEpoch'] ??= 0;
                 $aCursor=$aState['cursor'] ?? [];
@@ -245,7 +252,7 @@ final class Statistics {
                             $aState['gap']=true; $aState['gapAt']=time(); $aState['notificationEpoch']=(int)($aState['notificationEpoch'] ?? 0)+1; unset($aState['recoveries'][$sOld]); continue;
                         }
                         if (self::identity($aOld)===$sId) { unset($aState['recoveries'][$sOld]); continue; }
-                        if ($aOld['size']!==$aOldCursor['offset']) $aState['recoveries'][$sOld]=$this->scan($hOld,$aOld,$aOldCursor,$aState);
+                        if ($aOld['size']!==$aOldCursor['offset']) $aState['recoveries'][$sOld]=$this->scan($hOld,$aOld,$aOldCursor,$aState,$aCapture);
                     } finally { fclose($hOld); }
                 }
                 if (($aCursor['id'] ?? $sId)!==$sId) {
@@ -258,7 +265,14 @@ final class Statistics {
                         try {
                             $aOld=fstat($hOld);
                             if (!$aOld || self::identity($aOld)!==$aCursor['id']) continue;
-                            $aOldCursor=$this->scan($hOld,$aOld,$aCursor,$aState);
+                            $aOldCursor=$this->scan($hOld,$aOld,$aCursor,$aState,$aCapture);
+                            if ($aCapture!==null && $aOldCursor['offset']<$aOld['size']
+                                && ($aCapture['meta']['blocked'] || $aOldCursor['offset']>($aCursor['offset']??0))) {
+                                // Dříve než přejdeme na nový inode, uchováme pozici doháněné rotace.
+                                $aState['cursor']=$aOldCursor;
+                                $nOldRemaining=$aOld['size']-$aOldCursor['offset'];
+                                $bWaitOld=true;$bFound=true;break;
+                            }
                             if ($sOld===($aPending['recovery'] ?? null)) {
                                 // Uchová kurzor i po návratu z čištění, dokud soubor existuje.
                                 $aState['recoveries'][$sOld]=$aOldCursor;
@@ -267,14 +281,21 @@ final class Statistics {
                         } finally { fclose($hOld); }
                     }
                     if (!$bFound) { $aState['gap']=true; $aState['gapAt']=time(); $aState['notificationEpoch']=(int)($aState['notificationEpoch'] ?? 0)+1; }
-                    $aCursor=($aPending['cursor']['id'] ?? '')===$sId ? $aPending['cursor'] : [];
+                    if (!$bWaitOld) $aCursor=($aPending['cursor']['id'] ?? '')===$sId ? $aPending['cursor'] : [];
                 }
-                $aState['cursor']=$this->scan($hFile,$aStat,$aCursor,$aState);
-                unset($aState['pending']);
+                if (!$bWaitOld) {
+                    $aState['cursor']=$this->scan($hFile,$aStat,$aCursor,$aState,$aCapture);
+                    unset($aState['pending']);
+                }
+                if ($aCapture!==null) {
+                    if ((int)$aState['notificationEpoch']!==$nEpochBefore) $aCapture['meta']['gap']=true;
+                    $this->oForward->writeMeta($aCapture['meta']);
+                }
                 $aState['path']=hash('sha256',$sPath);
                 $aState['updated']=time();
                 $aState['started'] ??= time();
-                $aState['remaining']=max(0,$aStat['size']-$aState['cursor']['offset']);
+                $aState['remaining']=$bWaitOld?$nOldRemaining+$aStat['size']:max(0,$aStat['size']-$aState['cursor']['offset']);
+                if ($aCapture!==null && $aCapture['meta']['blocked']) $aState['remaining']=max(1,$aState['remaining']);
                 $this->observeVersions($aState);
                 $this->saveState($aState);
                 $this->oDb->commit();

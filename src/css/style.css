@@ -222,3 +222,64 @@
 .hc-log-maintenance-details>div>strong{font-weight:500;min-width:0;overflow-wrap:anywhere}
 #hc-log-maintenance-status:empty{display:none}
 @container(max-width:480px){.hc-log-maintenance-grid{grid-template-columns:minmax(0,1fr)}.hc-log-maintenance-details>div{grid-template-columns:minmax(0,1fr);gap:2px}}
+
+/* 2026-12-23 / 1.2.1: přehled registrovaných úloh.
+ * 2026-12-23 / 1.2.2: celoplošný dialog, pevné šířky a bezpečné zalomení. */
+.hc-shared-app-core-dialog.hc-log-jobs-dialog {
+    box-sizing:border-box;width:100%;max-width:none;
+    height:calc(100dvh - 2 * clamp(8px,3vw,24px));max-height:calc(100dvh - 2 * clamp(8px,3vw,24px));
+}
+.hc-log-jobs-dialog .hc-shared-app-core-dialog__header {padding:10px 16px;flex-shrink:0;}
+.hc-log-jobs-dialog .hc-shared-app-core-dialog__body {display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;padding:10px 14px;}
+.hc-log-jobs {display:flex;flex-direction:column;flex:1 1 auto;gap:8px;min-width:0;min-height:0;padding:0;}
+.hc-log-jobs-summary {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;flex:none;}
+.hc-log-jobs-summary>div {display:flex;flex-direction:column;justify-content:center;gap:3px;padding:8px 10px;border:1px solid var(--color-border);border-radius:8px;background:var(--color-background-hover);min-width:0;}
+.hc-log-jobs-summary span {font-size:12px;color:var(--color-text-maxcontrast);overflow-wrap:anywhere;white-space:normal;}
+.hc-log-jobs-summary strong {font-variant-numeric:tabular-nums;overflow-wrap:anywhere;white-space:normal;}
+.hc-log-jobs-filters {display:grid;grid-template-columns:minmax(180px,1.3fr) minmax(180px,1.3fr) repeat(3,minmax(125px,1fr)) minmax(130px,auto);gap:8px;align-items:end;flex:none;min-width:0;margin:0;}
+.hc-log-jobs-filters label {display:flex;flex-direction:column;gap:3px;min-width:0;white-space:normal;}
+.hc-log-jobs-filters input,.hc-log-jobs-filters select {width:100%;min-width:0;max-width:100%;box-sizing:border-box;margin:0;}
+.hc-log-jobs-filters button {min-width:0;max-width:100%;margin:0;white-space:normal;overflow-wrap:anywhere;}
+.hc-log-jobs .hc-log-muted {flex:none;margin:0;white-space:normal;}
+.hc-log-jobs-table-toolbar {display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;flex:none;}
+.hc-log-jobs-table-toolbar p {margin:0;min-width:0;overflow-wrap:anywhere;}
+.hc-log-jobs-table-toolbar button {margin:0;min-width:0;font-size:12px;min-height:32px;}
+.hc-log-jobs-table-wrap {flex:1 1 0;min-width:0;min-height:0;overflow:auto;max-height:none;max-width:100%;overscroll-behavior:contain;scrollbar-gutter:stable;border:1px solid var(--color-border);border-radius:8px;}
+.hc-log-jobs-dialog .hc-log-jobs-table {table-layout:fixed;width:100%;min-width:880px;max-width:none;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums;margin:0;}
+.hc-log-jobs-dialog .hc-log-jobs-table th,.hc-log-jobs-dialog .hc-log-jobs-table td {box-sizing:border-box;padding:8px;text-align:left;border-bottom:1px solid var(--color-border);border-right:1px solid var(--color-border);vertical-align:top;min-width:0;max-width:none;white-space:normal;overflow:hidden;text-overflow:clip;overflow-wrap:anywhere;word-break:normal;line-height:1.35;}
+.hc-log-jobs-dialog .hc-log-jobs-table th {position:sticky;top:0;background:var(--color-main-background);z-index:2;padding-right:19px;font-weight:650;}
+.hc-log-jobs-dialog .hc-log-jobs-table td>span,.hc-log-jobs-dialog .hc-log-jobs-table td>small,.hc-log-jobs-dialog .hc-log-jobs-table th>span:first-child {display:block;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;word-break:normal;}
+.hc-log-jobs-table td small {font-size:12px;margin-top:3px;color:var(--color-text-maxcontrast);}
+.hc-log-jobs-table td[data-owner="unknown"],.hc-log-jobs-table td[data-owner="disabled"] {border-left:3px solid var(--color-warning,#e6a700);}
+.hc-log-jobs-table td[data-owner="enabled"] {border-left:3px solid var(--color-success,#2e9b60);}
+.hc-log-jobs-column-grip {position:absolute;inset:0 0 0 auto;width:15px;z-index:3;cursor:col-resize;touch-action:none;user-select:none;display:flex;justify-content:center;align-items:center;}
+.hc-log-jobs-column-grip::after {content:"";height:65%;width:2px;border-radius:1px;background:var(--color-text-maxcontrast);opacity:.55;}
+.hc-log-jobs-column-grip:hover,.hc-log-jobs-column-grip:focus-visible,.hc-log-jobs-column-grip[data-dragging="true"] {background:var(--color-primary-element-light,var(--color-background-hover));outline:none;}
+.hc-log-jobs-column-grip:focus-visible {box-shadow:inset 0 0 0 2px var(--color-primary-element);}
+.hc-log-jobs-column-grip:hover::after,.hc-log-jobs-column-grip:focus-visible::after,.hc-log-jobs-column-grip[data-dragging="true"]::after {opacity:1;background:var(--color-primary-element);}
+.hc-log-jobs-table-wrap[data-resizing="true"] {user-select:none;cursor:col-resize;}
+.hc-log-jobs-pagination {display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;flex:none;}
+.hc-log-jobs-pagination button {margin:0;}
+@media(max-width:1050px) {
+    .hc-log-jobs-filters {grid-template-columns:repeat(3,minmax(0,1fr));}
+}
+@media(max-width:600px) {
+    .hc-shared-app-core-dialog.hc-log-jobs-dialog {width:100%;max-width:100%;height:calc(100dvh - var(--header-height,50px));max-height:calc(100dvh - var(--header-height,50px));}
+    .hc-log-jobs-dialog .hc-shared-app-core-dialog__header {padding:8px 12px;}
+    .hc-log-jobs-dialog .hc-shared-app-core-dialog__header h2 {font-size:17px;}
+    .hc-log-jobs-dialog .hc-shared-app-core-dialog__body {padding:8px;}
+    .hc-log-jobs {gap:6px;}
+    .hc-log-jobs-summary {gap:4px;}
+    .hc-log-jobs-summary>div {padding:5px 6px;}
+    .hc-log-jobs-summary span {font-size:11px;}
+    .hc-log-jobs-summary strong {font-size:12px;}
+    .hc-log-jobs-filters {grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;}
+    .hc-log-jobs-filters label {font-size:12px;}
+    .hc-log-jobs-column-grip {width:20px;}
+    .hc-log-jobs-dialog .hc-log-jobs-table th {padding-right:23px;}
+}
+@media(max-height:570px) {
+    .hc-log-jobs-dialog .hc-shared-app-core-dialog__body {overflow-y:auto;}
+    .hc-log-jobs {flex:1 0 auto;min-height:480px;}
+    .hc-log-jobs-table-wrap {flex:1 0 190px;}
+}
